@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21a26d57976db684785629e1d94b9678, type: 3}
+  m_Name: 15 Arctic
+  m_EditorClassIdentifier: 
+  id: skin_arctic
+  displayName: Arctic
+  kind: 0
+  unlock: 2
+  achievementId: 
+  coinPrice: 1000
+  realPrice: 
+  productId: 
+  ballColor: {r: 0.7, g: 1, b: 1, a: 1}
+  trailColor: {r: 0.14999998, g: 1, b: 1, a: 1}
+  paddleColor: {r: 0.19999999, g: 1, b: 1, a: 1}
+  backgroundTint: {r: 0.45, g: 1, b: 1, a: 1}
+  cameraColor: {r: 0.0139999995, g: 0.07, b: 0.07, a: 1}
+  wallColor: {r: 0.39999998, g: 1, b: 1, a: 1}
+  decorColor: {r: 0.5, g: 1, b: 1, a: 1}

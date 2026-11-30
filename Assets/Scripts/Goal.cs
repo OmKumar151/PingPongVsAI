@@ -1,24 +1,24 @@
-﻿using UnityEngine;
+﻿using TMPro;
+using UnityEngine;
 
+// One side of the arena: the goal trigger behind it, plus everything that
+// belongs to that side (its paddles, score label and the wall that closes
+// the goal when the side is knocked out in 4-player mode).
+[RequireComponent(typeof(Collider2D))]
 public class Goal : MonoBehaviour
 {
-    public bool isLeftGoal;
-    public GameManager gm;
+    public string sideName = "BLUE";
+    public Color color = Color.cyan;
+    public Paddle[] paddles;
+    public TMP_Text label;
+    [Tooltip("Closes this goal once the side is out (4-player mode). Optional.")]
+    public GameObject barrier;
+
+    [HideInInspector] public int conceded;
 
     void OnTriggerEnter2D(Collider2D other)
     {
-        if (!other.CompareTag("Ball")) return;
-
-        // Big shake on a goal
-        GameFeel feel = GameFeel.Get();
-        if (feel != null) feel.Shake(0.3f, 0.35f);
-
-        // Sparks, side flash and bloom pulse
-        NeonTheme.OnGoal(other.transform.position, isLeftGoal);
-
-        if (isLeftGoal)
-            gm.AIScored();
-        else
-            gm.PlayerScored();
+        if (other.GetComponent<Ball>() != null)
+            GameManager.Instance.OnGoal(this);
     }
 }

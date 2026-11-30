@@ -1,399 +1,319 @@
-﻿using UnityEngine;
+﻿using System.Collections;
 using TMPro;
-using System.Collections;
+using UnityEngine;
+using UnityEngine.SceneManagement;
 
+// Runs a match. Every mode uses the same rule: a side that lets in
+// `limit` goals is out, and the last side left wins.
+//   1 Player  - you vs CPU, first to "points to win" (Settings)
+//   2 Players - two people, same rule
+//   2 vs 2    - doubles: each team has a top and a bottom paddle
+//   4 Players - square arena, everyone has `lives`
 public class GameManager : MonoBehaviour
 {
-    [Header("Scores")]
-    public int playerScore;
-    public int aiScore;
-    public int maxScore = 5;
+    public enum Mode { OnePlayer, TwoPlayers, TwoVsTwo, FourPlayers }
+
+    public static GameManager Instance { get; private set; }
+
+    [Header("Rules")]
+    public int lives = 3;
+    public float serveDelay = 1f;
+
+    [Header("Scene")]
+    public Ball ball;
+    public CameraFit cameraFit;
+    public GameObject versusArena;
+    public Goal[] versusGoals;
+    [Tooltip("One paddle per side: 1 Player and 2 Players")]
+    public Paddle[] singlesPaddles;
+    [Tooltip("Top + bottom paddle per side: 2 vs 2")]
+    public Paddle[] doublesPaddles;
+    [Tooltip("The paddle the computer plays in 1 Player mode")]
+    public Paddle cpuPaddle;
+    public GameObject fourPlayerArena;
+    public Goal[] fourPlayerGoals;
+
+    [Header("Camera: area that must stay on screen")]
+    public Vector2 versusView = new Vector2(18f, 10.4f);
+    public Vector2 fourPlayerView = new Vector2(12f, 11.4f);
+
+    [Header("CPU difficulty (Easy, Normal, Hard)")]
+    public float[] cpuSpeed = { 4.5f, 6.5f, 9f };
+    public float[] cpuReaction = { 0.25f, 0.15f, 0.07f };
+    public float[] cpuError = { 0.9f, 0.5f, 0.2f };
+
+    [Header("Coins earned per match")]
+    [Tooltip("Beating the CPU on Easy, Normal, Hard")]
+    public int[] winCoins = { 25, 50, 100 };
+    public int loseCoins = 10;
+    [Tooltip("Any 2 Players, 2 vs 2 or 4 Players match")]
+    public int multiplayerCoins = 20;
+
+    [Header("Skins & themes")]
+    public CosmeticApplier cosmetics;
 
     [Header("UI")]
-    public TextMeshProUGUI scoreText;
-    public TextMeshProUGUI winText;
-    public TextMeshProUGUI timerText;
+    public string menuScene = "MainMenu";
+    public GameObject hudPanel;
+    public GameObject pausePanel;
+    public GameObject gameOverPanel;
+    public TMP_Text winnerText;
+    public TMP_Text rewardText;
 
-    public GameObject startMenu;
-    public GameObject pauseMenu;
-    public GameObject namePanel;
-    public GameObject scoreboardPanel;
+    [Header("Audio")]
+    public AudioSource sfx;
+    public AudioClip clickSound;
+    public AudioClip serveSound;
+    public AudioClip goalSound;
+    public AudioClip winSound;
 
-    [Header("Name Entry")]
-    public TMP_InputField nameInput;
+    Mode mode;
+    Goal[] goals = new Goal[0];
+    int limit;
+    bool playing;
+    Coroutine serveRoutine;
+    Color playerOneColor;
+    int rally, bestRally;
+    bool reachedTopSpeed;
 
-    [Header("Game")]
-    public Ball ball;
-
-    private float gameTime = 0f;
-
-    private bool isGameRunning = false;
-    private bool isPaused = false;
-    private bool playerWon = false;
-
-    void Start()
+    void Awake()
     {
-        Time.timeScale = 0f;
-
-        startMenu.SetActive(true);
-        pauseMenu.SetActive(false);
-        namePanel.SetActive(false);
-        scoreboardPanel.SetActive(false);
-
-        winText.gameObject.SetActive(false);
-
-        UpdateScore();
-        UpdateTimerUI();
+        Instance = this;
+        playerOneColor = singlesPaddles[0].color;
     }
 
-    void Update()
-    {
-        HandleEscapeKey();
+    // The mode was picked in the MainMenu scene (1 Player if Game is played directly)
+    void Start() => StartMode((int)MainMenu.SelectedMode);
 
-        // TIMER
-        if (isGameRunning)
-        {
-            gameTime += Time.deltaTime;
-            UpdateTimerUI();
-        }
+    // ================================================================ buttons
+
+    public void StartMode(int modeIndex)
+    {
+        mode = (Mode)modeIndex;
+
+        bool four = mode == Mode.FourPlayers;
+        versusArena.SetActive(!four);
+        fourPlayerArena.SetActive(four);
+        goals = four ? fourPlayerGoals : versusGoals;
+        limit = four ? lives : Settings.PointsToWin;
+        cameraFit.view = four ? fourPlayerView : versusView;
+
+        cpuPaddle.isCpu = mode == Mode.OnePlayer;
+        int d = Settings.Difficulty;
+        cpuPaddle.cpuSpeed = cpuSpeed[d];
+        cpuPaddle.cpuReaction = cpuReaction[d];
+        cpuPaddle.cpuError = cpuError[d];
+
+        // Your skin colours your paddle when you play the CPU
+        bool skinned = mode == Mode.OnePlayer && cosmetics != null;
+        singlesPaddles[0].SetColor(skinned ? cosmetics.CurrentSkin.paddleColor : playerOneColor);
+
+        Restart();
     }
 
-    // =====================================================
-    // ESC KEY SYSTEM
-    // =====================================================
-
-    void HandleEscapeKey()
+    void Restart()
     {
-        if (!Input.GetKeyDown(KeyCode.Escape))
-            return;
-
-        // SCOREBOARD OPEN
-        if (scoreboardPanel.activeSelf)
+        foreach (Goal g in goals)
         {
-            CloseScoreboard();
+            g.conceded = 0;
+            if (g.barrier != null) g.barrier.SetActive(false);
         }
 
-        // NAME PANEL OPEN
-        else if (namePanel.activeSelf)
+        if (mode == Mode.FourPlayers)
         {
-            CancelNameEntry();
+            foreach (Goal g in goals)
+                foreach (Paddle p in g.paddles) ResetPaddle(p, true);
         }
-
-        // GAME PAUSED
-        else if (isPaused)
-        {
-            ResumeGame();
-        }
-
-        // GAME RUNNING
-        else if (isGameRunning)
-        {
-            PauseGame();
-        }
-
-        // MAIN MENU
         else
         {
-            // Do nothing
+            bool doubles = mode == Mode.TwoVsTwo;
+            foreach (Paddle p in singlesPaddles) ResetPaddle(p, !doubles);
+            foreach (Paddle p in doublesPaddles) ResetPaddle(p, doubles);
         }
-    }
 
-    // =====================================================
-    // START GAME
-    // =====================================================
-
-    public void StartGame()
-    {
-        // Cancel any pending "launch after delay" from a previous round
-        StopAllCoroutines();
-
-        startMenu.SetActive(false);
-        pauseMenu.SetActive(false);
-        scoreboardPanel.SetActive(false);
-        namePanel.SetActive(false);
-
-        winText.gameObject.SetActive(false);
-
+        ShowOnly(hudPanel);
         Time.timeScale = 1f;
-
-        isPaused = false;
-        isGameRunning = true;
-
-        playerScore = 0;
-        aiScore = 0;
-
-        gameTime = 0f;
-
-        UpdateScore();
-        UpdateTimerUI();
-
-        ball.ResetBall();
-
-        StartCoroutine(StartDelay());
+        playing = true;
+        bestRally = 0;
+        reachedTopSpeed = false;
+        UpdateLabels();
+        Serve();
     }
 
-    IEnumerator StartDelay()
+    public void Pause()
     {
-        yield return new WaitForSeconds(1f);
-        ball.Launch();
-    }
-
-    // =====================================================
-    // PAUSE SYSTEM
-    // =====================================================
-
-    public void PauseGame()
-    {
-        isPaused = true;
-        isGameRunning = false;
-
-        pauseMenu.SetActive(true);
-
+        if (!playing) return;
+        Play(clickSound);
         Time.timeScale = 0f;
+        pausePanel.SetActive(true);
     }
 
-    public void ResumeGame()
+    public void Resume()
     {
-        isPaused = false;
-        isGameRunning = true;
-
-        pauseMenu.SetActive(false);
-
+        Play(clickSound);
+        pausePanel.SetActive(false);
         Time.timeScale = 1f;
     }
 
-    // =====================================================
-    // RESTART
-    // =====================================================
-
-    public void RestartGame()
+    public void RestartButton()
     {
-        // Cancel any pending "launch after delay" from a previous round
-        StopAllCoroutines();
+        Play(clickSound);
+        Restart();
+    }
 
+    public void ShowMenu()
+    {
         Time.timeScale = 1f;
+        SceneManager.LoadScene(menuScene);
+    }
 
-        isPaused = false;
-        isGameRunning = true;
+    // ================================================================ scoring
 
-        pauseMenu.SetActive(false);
-        namePanel.SetActive(false);
-        scoreboardPanel.SetActive(false);
+    public void OnPaddleHit(bool atTopSpeed)
+    {
+        if (!playing) return;
+        rally++;
+        bestRally = Mathf.Max(bestRally, rally);
+        if (atTopSpeed) reachedTopSpeed = true;
+    }
 
-        winText.gameObject.SetActive(false);
+    public void OnGoal(Goal goal)
+    {
+        if (!playing) return;
 
-        playerScore = 0;
-        aiScore = 0;
+        goal.conceded++;
+        Play(goalSound);
+        Settings.Vibrate();
 
-        gameTime = 0f;
+        if (goal.conceded >= limit)
+        {
+            // Out: close the goal with a wall and remove the paddles
+            if (goal.barrier != null) goal.barrier.SetActive(true);
+            if (goals.Length > 2)
+                foreach (Paddle p in goal.paddles) p.gameObject.SetActive(false);
+        }
 
-        UpdateScore();
-        UpdateTimerUI();
+        UpdateLabels();
 
+        Goal winner = null;
+        int alive = 0;
+        foreach (Goal g in goals)
+            if (g.conceded < limit) { alive++; winner = g; }
+
+        if (alive <= 1) GameOver(winner);
+        else Serve();
+    }
+
+    void UpdateLabels()
+    {
+        for (int i = 0; i < goals.Length; i++)
+        {
+            Goal g = goals[i];
+            if (g.label == null) continue;
+
+            // 2 sides: show points scored (= goals the other side let in).
+            // 4 sides: show lives left.
+            g.label.text = goals.Length == 2
+                ? goals[1 - i].conceded.ToString()
+                : Mathf.Max(0, limit - g.conceded).ToString();
+        }
+    }
+
+    void GameOver(Goal winner)
+    {
+        playing = false;
+        StopServe();
         ball.ResetBall();
+        Play(winSound);
 
-        StartCoroutine(RestartDelay());
+        if (mode == Mode.OnePlayer)
+            winnerText.text = winner == versusGoals[0] ? "YOU WIN!" : "CPU WINS";
+        else
+            winnerText.text = winner.sideName + " WINS!";
+        winnerText.color = winner.color;
+        rewardText.text = GiveRewards(winner);
+
+        gameOverPanel.SetActive(true);
     }
 
-    IEnumerator RestartDelay()
+    // Coins + achievements at the end of a match. Returns the text to show.
+    string GiveRewards(Goal winner)
     {
-        yield return new WaitForSeconds(1f);
-        ball.Launch();
-    }
+        bool solo = mode == Mode.OnePlayer;
+        bool soloWin = solo && winner == versusGoals[0];
+        int coins = solo ? (soloWin ? winCoins[Settings.Difficulty] : loseCoins) : multiplayerCoins;
+        Progress.AddCoins(coins);
+        Progress.RecordMatch();
 
-    // =====================================================
-    // SCOREBOARD
-    // =====================================================
-
-    public void OpenScoreboard()
-    {
-        startMenu.SetActive(false);
-        scoreboardPanel.SetActive(true);
-
-        Time.timeScale = 0f;
-    }
-
-    public void CloseScoreboard()
-    {
-        scoreboardPanel.SetActive(false);
-        startMenu.SetActive(true);
-
-        Time.timeScale = 0f;
-    }
-
-    // =====================================================
-    // SCORING
-    // =====================================================
-
-    public void PlayerScored()
-    {
-        playerScore++;
-
-        UpdateScore();
-
-        CheckWin();
-
-        if (isGameRunning)
+        string text = "+" + coins + " COINS";
+        void Check(bool earned, string id)
         {
-            StartCoroutine(ResetAndLaunch());
+            if (earned && Progress.UnlockAchievement(id))
+                text += "\n<size=80%>ACHIEVEMENT: " + Achievements.Get(id).title.ToUpper();
         }
+
+        Check(soloWin, "first_win");
+        Check(soloWin && Settings.Difficulty == 2, "hard_win");
+        Check(soloWin && versusGoals[0].conceded == 0, "flawless");
+        Check(bestRally >= 10, "rally_10");
+        Check(bestRally >= 25, "rally_25");
+        Check(reachedTopSpeed, "max_speed");
+        Check(mode == Mode.TwoVsTwo, "teamwork");
+        Check(mode == Mode.FourPlayers, "party");
+        Check(Progress.MatchesPlayed >= 25, "veteran");
+        Check(Progress.TotalEarned >= 1000, "rich");
+        return text;
     }
 
-    public void AIScored()
+    // ================================================================ serving
+
+    void Serve()
     {
-        aiScore++;
-
-        UpdateScore();
-
-        CheckWin();
-
-        if (isGameRunning)
-        {
-            StartCoroutine(ResetAndLaunch());
-        }
+        StopServe();
+        serveRoutine = StartCoroutine(ServeAfterDelay());
     }
 
-    IEnumerator ResetAndLaunch()
+    void StopServe()
+    {
+        if (serveRoutine != null) StopCoroutine(serveRoutine);
+        serveRoutine = null;
+    }
+
+    IEnumerator ServeAfterDelay()
     {
         ball.ResetBall();
+        rally = 0;
+        yield return new WaitForSeconds(serveDelay);
 
-        yield return new WaitForSeconds(1.5f);
+        // Serve towards a random side that is still in, slightly angled
+        Goal target;
+        do target = goals[Random.Range(0, goals.Length)];
+        while (target.conceded >= limit);
 
-        ball.Launch();
+        Vector2 dir = target.transform.position - ball.transform.position;
+        dir = Quaternion.Euler(0f, 0f, Random.Range(-25f, 25f)) * dir;
+        ball.Serve(dir);
+        Play(serveSound);
+        serveRoutine = null;
     }
 
-    void UpdateScore()
+    // ================================================================ helpers
+
+    static void ResetPaddle(Paddle p, bool active)
     {
-        // Player score in the player's colour, AI score in the AI's colour
-        scoreText.text =
-            "<color=#" + ColorUtility.ToHtmlStringRGB(NeonTheme.PlayerColor) + ">" + playerScore + "</color>" +
-            " : " +
-            "<color=#" + ColorUtility.ToHtmlStringRGB(NeonTheme.AiColor) + ">" + aiScore + "</color>";
+        p.gameObject.SetActive(active);
+        if (active) p.ResetPaddle();
     }
 
-    // =====================================================
-    // TIMER
-    // =====================================================
-
-    void UpdateTimerUI()
+    void ShowOnly(GameObject panel)
     {
-        int minutes = Mathf.FloorToInt(gameTime / 60f);
-        int seconds = Mathf.FloorToInt(gameTime % 60f);
-
-        timerText.text =
-            minutes.ToString("00") +
-            ":" +
-            seconds.ToString("00");
+        hudPanel.SetActive(panel == hudPanel);
+        pausePanel.SetActive(false);
+        gameOverPanel.SetActive(false);
     }
 
-    // =====================================================
-    // WIN SYSTEM
-    // =====================================================
-
-    void CheckWin()
+    void Play(AudioClip clip)
     {
-        if (playerScore >= maxScore)
-        {
-            playerWon = true;
-            EndGame("YOU WIN");
-        }
-        else if (aiScore >= maxScore)
-        {
-            playerWon = false;
-            EndGame("AI WINS");
-        }
-    }
-
-    void EndGame(string result)
-    {
-        isGameRunning = false;
-
-        winText.gameObject.SetActive(true);
-        winText.text = result;
-        winText.color = playerWon ? NeonTheme.PlayerColor : NeonTheme.AiColor;
-
-        Time.timeScale = 0f;
-
-        namePanel.SetActive(true);
-    }
-
-    // =====================================================
-    // NAME ENTRY
-    // =====================================================
-
-    public void SubmitName()
-    {
-        string playerName = nameInput.text;
-
-        if (string.IsNullOrEmpty(playerName))
-        {
-            playerName = "N/A";
-        }
-
-        // SAVE ONLY WINNERS
-        if (playerWon)
-        {
-            ScoreboardManager.Instance.AddScore(
-                playerName,
-                gameTime
-            );
-        }
-
-        // REFRESH SCOREBOARD UI
-        ScoreboardUI ui =
-            FindObjectOfType<ScoreboardUI>();
-
-        if (ui != null)
-        {
-            ui.RefreshBoard();
-        }
-
-        nameInput.text = "";
-
-        namePanel.SetActive(false);
-
-        ExitToMenu();
-    }
-
-    public void CancelNameEntry()
-    {
-        nameInput.text = "";
-
-        namePanel.SetActive(false);
-
-        ExitToMenu();
-    }
-
-    // =====================================================
-    // EXIT TO MENU
-    // =====================================================
-
-    public void ExitToMenu()
-    {
-        // Cancel any pending "launch after delay" from a previous round
-        StopAllCoroutines();
-
-        Time.timeScale = 0f;
-
-        isPaused = false;
-        isGameRunning = false;
-
-        playerScore = 0;
-        aiScore = 0;
-
-        gameTime = 0f;
-
-        UpdateScore();
-        UpdateTimerUI();
-
-        pauseMenu.SetActive(false);
-        namePanel.SetActive(false);
-        scoreboardPanel.SetActive(false);
-
-        winText.gameObject.SetActive(false);
-
-        startMenu.SetActive(true);
-
-        ball.ResetBall();
+        if (sfx != null && clip != null) sfx.PlayOneShot(clip);
     }
 }

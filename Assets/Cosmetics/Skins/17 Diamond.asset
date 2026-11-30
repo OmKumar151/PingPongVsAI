@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21a26d57976db684785629e1d94b9678, type: 3}
+  m_Name: 17 Diamond
+  m_EditorClassIdentifier: 
+  id: skin_diamond
+  displayName: Diamond
+  kind: 0
+  unlock: 3
+  achievementId: 
+  coinPrice: 0
+  realPrice: $0.99
+  productId: neonpong.skin_diamond
+  ballColor: {r: 0.7, g: 0.90999997, b: 1, a: 1}
+  trailColor: {r: 0.26899987, g: 0.14999998, b: 1, a: 1}
+  paddleColor: {r: 0.19999999, g: 0.7599999, b: 1, a: 1}
+  backgroundTint: {r: 0.45, g: 0.8349999, b: 1, a: 1}
+  cameraColor: {r: 0.0139999995, g: 0.053199988, b: 0.07, a: 1}
+  wallColor: {r: 0.39999998, g: 0.8199999, b: 1, a: 1}
+  decorColor: {r: 0.56999993, g: 0.5, b: 1, a: 1}

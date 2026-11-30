@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21a26d57976db684785629e1d94b9678, type: 3}
+  m_Name: 06 Matrix
+  m_EditorClassIdentifier: 
+  id: theme_matrix
+  displayName: Matrix
+  kind: 1
+  unlock: 1
+  achievementId: rich
+  coinPrice: 0
+  realPrice: 
+  productId: 
+  ballColor: {r: 0.706, g: 1, b: 0.7, a: 1}
+  trailColor: {r: 0.16699997, g: 1, b: 0.14999998, a: 1}
+  paddleColor: {r: 0.21599998, g: 1, b: 0.19999999, a: 1}
+  backgroundTint: {r: 0.46099997, g: 1, b: 0.45, a: 1}
+  cameraColor: {r: 0.015119998, g: 0.07, b: 0.0139999995, a: 1}
+  wallColor: {r: 0.41199997, g: 1, b: 0.39999998, a: 1}
+  decorColor: {r: 0.51, g: 1, b: 0.5, a: 1}

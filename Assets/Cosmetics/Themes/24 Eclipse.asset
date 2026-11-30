@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21a26d57976db684785629e1d94b9678, type: 3}
+  m_Name: 24 Eclipse
+  m_EditorClassIdentifier: 
+  id: theme_eclipse
+  displayName: Eclipse
+  kind: 1
+  unlock: 3
+  achievementId: 
+  coinPrice: 0
+  realPrice: $1.99
+  productId: neonpong.theme_eclipse
+  ballColor: {r: 0.75999993, g: 0.7, b: 1, a: 1}
+  trailColor: {r: 1, g: 0.14999998, b: 0.966, a: 1}
+  paddleColor: {r: 0.35999984, g: 0.19999999, b: 1, a: 1}
+  backgroundTint: {r: 0.5599999, g: 0.45, b: 1, a: 1}
+  cameraColor: {r: 0.025199989, g: 0.0139999995, b: 0.07, a: 1}
+  wallColor: {r: 0.51999986, g: 0.39999998, b: 1, a: 1}
+  decorColor: {r: 1, g: 0.5, b: 0.98, a: 1}
