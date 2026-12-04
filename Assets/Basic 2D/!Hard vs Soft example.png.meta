@@ -147,7 +147,8 @@ TextureImporter:
     secondaryTextures: []
     spriteCustomMetadata:
       entries: []
-    nameFileIdTable: {}
+    nameFileIdTable:
+      '!Hard vs Soft example_0': 7929531677759979218
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

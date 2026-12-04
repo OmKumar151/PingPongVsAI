@@ -96,4 +96,5 @@ MonoBehaviour:
   paddles: []
   label: {fileID: 0}
   barrier: {fileID: 0}
+  shield: {fileID: 0}
   conceded: 0

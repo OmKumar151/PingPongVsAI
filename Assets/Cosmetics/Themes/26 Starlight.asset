@@ -19,11 +19,14 @@ MonoBehaviour:
   achievementId: 
   coinPrice: 0
   realPrice: $2.99
-  productId: neonpong.theme_starlight
+  productId: paddleclash.theme_starlight
+  paddleColor: {r: 0.95, g: 0.88825, b: 0.3325, a: 1}
   ballColor: {r: 1, g: 0.97, b: 0.7, a: 1}
-  trailColor: {r: 0.37099987, g: 1, b: 0.14999998, a: 1}
-  paddleColor: {r: 1, g: 0.92, b: 0.19999999, a: 1}
-  backgroundTint: {r: 1, g: 0.945, b: 0.45, a: 1}
-  cameraColor: {r: 0.07, g: 0.0644, b: 0.0139999995, a: 1}
-  wallColor: {r: 1, g: 0.94, b: 0.39999998, a: 1}
-  decorColor: {r: 0.62999994, g: 1, b: 0.5, a: 1}
+  trailColor: {r: 0.55599993, g: 1, b: 0.39999998, a: 1}
+  ballSprite: {fileID: 0}
+  backgroundTint: {r: 0, g: 0, b: 0, a: 0}
+  cameraColor: {r: 0.32, g: 0.3024, b: 0.144, a: 1}
+  wallColor: {r: 0.95, g: 0.93575, b: 0.8075, a: 1}
+  decorColor: {r: 0.889, g: 1, b: 0.85, a: 1}
+  glow: 0
+  bloom: 0

@@ -1,12 +1,13 @@
 using UnityEngine;
 
-// One skin or theme. Each is an asset in Assets/Cosmetics, edit it in the Inspector.
-//   Skin  = the ball, its trail and your paddle (1 Player)
+// One shop item. Each is an asset in Assets/Cosmetics, edit it in the Inspector.
+//   Skin  = your paddle's colour (1 Player)
+//   Ball  = the ball's colour, shape and trail (every mode)
 //   Theme = the arena: background, walls and lines
-[CreateAssetMenu(menuName = "Neon Pong/Cosmetic")]
+[CreateAssetMenu(menuName = "Paddle Clash/Cosmetic")]
 public class Cosmetic : ScriptableObject
 {
-    public enum Kind { Skin, Theme }
+    public enum Kind { Skin, Theme, Ball }
     public enum UnlockType { Free, Achievement, Coins, RealMoney }
 
     public string id;
@@ -23,18 +24,23 @@ public class Cosmetic : ScriptableObject
     [Tooltip("In-app purchase product id (must match the store)")]
     public string productId;
 
-    [Header("Skin")]
+    [Header("Paddle skin")]
+    public Color paddleColor = new Color(0.2f, 0.55f, 0.95f);
+
+    [Header("Ball skin")]
     public Color ballColor = Color.white;
     public Color trailColor = Color.white;
-    public Color paddleColor = new Color(0f, 0.9f, 1f);
+    [Tooltip("Ball shape. Empty = the normal round ball")]
+    public Sprite ballSprite;
 
     [Header("Theme")]
-    public Color backgroundTint = Color.white;
-    public Color cameraColor = new Color(0.02f, 0.01f, 0.05f);
-    public Color wallColor = new Color(0.6f, 0.4f, 1f);
-    public Color decorColor = new Color(0.6f, 0.4f, 1f);
-    [Tooltip("Glow around paddles, ball and goals. 0 = flat, 1 = full neon")]
-    [Range(0f, 1f)] public float glow = 1f;
-    [Tooltip("Screen bloom (the neon haze). 0 = off")]
-    [Range(0f, 3f)] public float bloom = 1.4f;
+    [Tooltip("Tint of the old grid picture. Clear = hidden (a plain table)")]
+    public Color backgroundTint = Color.clear;
+    public Color cameraColor = new Color(0.09f, 0.22f, 0.4f);
+    public Color wallColor = new Color(0.93f, 0.94f, 0.96f);
+    public Color decorColor = Color.white;
+    [Tooltip("Glow around paddles, ball and goals. 0 = flat")]
+    [Range(0f, 1f)] public float glow = 0f;
+    [Tooltip("Screen bloom (a soft haze on bright colours). 0 = off")]
+    [Range(0f, 3f)] public float bloom = 0f;
 }

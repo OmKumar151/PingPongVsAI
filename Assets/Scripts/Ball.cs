@@ -22,6 +22,8 @@ public class Ball : MonoBehaviour
     public TrailRenderer trail;
 
     public Vector2 Velocity => rb.linearVelocity;
+    // The paddle that hit the ball last (null right after a serve)
+    public Paddle LastPaddle { get; private set; }
 
     Rigidbody2D rb;
     AudioSource audioSource;
@@ -41,13 +43,18 @@ public class Ball : MonoBehaviour
         rb.position = Vector2.zero;
         transform.position = Vector3.zero;
         speed = startSpeed;
+        LastPaddle = null;
         if (trail != null) trail.Clear();
         TintTrail(trailColor);
     }
 
-    public void SetSkin(Color ballColor, Color trail)
+    public void SetSkin(Color ballColor, Color trail, Sprite shape)
     {
-        if (body != null) body.color = ballColor;
+        if (body != null)
+        {
+            body.color = ballColor;
+            if (shape != null) body.sprite = shape;
+        }
         if (glow != null) glow.color = new Color(ballColor.r, ballColor.g, ballColor.b, glow.color.a);
         trailColor = trail;
         TintTrail(trail);
@@ -80,6 +87,7 @@ public class Ball : MonoBehaviour
             speed = Mathf.Min(speed + speedUpPerHit, maxSpeed);
             rb.linearVelocity = dir * speed;
 
+            LastPaddle = paddle;
             paddle.Flash();
             Play(paddleSound, 1f + (speed - startSpeed) * 0.04f);
             Sparks(point, paddle.color, 16);

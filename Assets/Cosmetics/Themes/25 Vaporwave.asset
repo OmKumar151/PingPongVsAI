@@ -19,11 +19,14 @@ MonoBehaviour:
   achievementId: 
   coinPrice: 0
   realPrice: $2.99
-  productId: neonpong.theme_vaporwave
+  productId: paddleclash.theme_vaporwave
+  paddleColor: {r: 0.95, g: 0.3325, b: 0.77710015, a: 1}
   ballColor: {r: 1, g: 0.7, b: 0.91600007, a: 1}
-  trailColor: {r: 1, g: 0.25199988, b: 0.14999998, a: 1}
-  paddleColor: {r: 1, g: 0.19999999, b: 0.7760002, a: 1}
-  backgroundTint: {r: 1, g: 0.45, b: 0.84600013, a: 1}
-  cameraColor: {r: 0.07, g: 0.0139999995, b: 0.054320015, a: 1}
-  wallColor: {r: 1, g: 0.39999998, b: 0.83200014, a: 1}
-  decorColor: {r: 1, g: 0.55999994, b: 0.5, a: 1}
+  trailColor: {r: 1, g: 0.4719999, b: 0.39999998, a: 1}
+  ballSprite: {fileID: 0}
+  backgroundTint: {r: 0, g: 0, b: 0, a: 0}
+  cameraColor: {r: 0.32, g: 0.144, b: 0.27072003, a: 1}
+  wallColor: {r: 0.95, g: 0.8075, b: 0.91010004, a: 1}
+  decorColor: {r: 1, g: 0.868, b: 0.85, a: 1}
+  glow: 0
+  bloom: 0

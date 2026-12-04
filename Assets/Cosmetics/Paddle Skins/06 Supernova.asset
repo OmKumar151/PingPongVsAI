@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 21a26d57976db684785629e1d94b9678, type: 3}
+  m_Name: 06 Supernova
+  m_EditorClassIdentifier: 
+  id: skin_supernova
+  displayName: Supernova
+  kind: 0
+  unlock: 1
+  achievementId: max_speed
+  coinPrice: 0
+  realPrice: 
+  productId: 
+  paddleColor: {r: 0.95, g: 0.3325, b: 0.51775014, a: 1}
+  ballColor: {r: 1, g: 0.7, b: 0.79, a: 1}
+  trailColor: {r: 1, g: 0.39999998, b: 0.5800001, a: 1}
+  ballSprite: {fileID: 0}
+  backgroundTint: {r: 0, g: 0, b: 0, a: 0}
+  cameraColor: {r: 0.09, g: 0.22, b: 0.4, a: 1}
+  wallColor: {r: 0.93, g: 0.94, b: 0.96, a: 1}
+  decorColor: {r: 1, g: 1, b: 1, a: 1}
+  glow: 0
+  bloom: 0

@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 // One paddle. Works on any side of the arena: it slides along its own X axis
 // (transform.right) and hits the ball out along its Y axis (transform.up).
@@ -29,32 +31,45 @@ public class Paddle : MonoBehaviour
     public float cpuSpeed = 6f;
     [Tooltip("Seconds between CPU decisions (higher = slower reactions)")]
     public float cpuReaction = 0.15f;
-    [Tooltip("Aim error, as a fraction of the paddle length")]
+    [Tooltip("How far off the CPU aims, as a fraction of the paddle half length. Above about 1.2 it can miss.")]
     public float cpuError = 0.5f;
 
-    public float HalfLength { get; private set; }
+    [Header("Power-up effects")]
+    [Tooltip("Top speed while slowed by the Heavy Paddle power-up")]
+    public float heavySpeed = 3f;
+
+    // Half the paddle's length right now (changes with Big / Tiny Paddle)
+    public float HalfLength => baseHalf * size;
 
     // How strong the glow is, set by the equipped theme (0 = flat look)
-    public static float GlowStrength = 1f;
+    public static float GlowStrength = 0f;
 
     const int NoFinger = int.MinValue, MouseFinger = -1;
     static readonly HashSet<int> claimedFingers = new HashSet<int>();
 
     Rigidbody2D rb;
     Vector2 home;
+    Vector3 baseScale;
+    float baseHalf;
     float target;        // wanted offset from home along transform.right
     int finger = NoFinger;
     float thinkTimer;
+    bool approaching;
+    float aimOffset;
     float flash;
     Ball ball;
     Camera cam;
+
+    // Power-up effects: size multiplier and seconds left on each effect
+    float size = 1f, sizeTimer, frozenTimer, reversedTimer, heavyTimer;
 
     void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
         home = transform.position;
+        baseScale = transform.localScale;
         BoxCollider2D box = GetComponent<BoxCollider2D>();
-        HalfLength = box.size.x * 0.5f * transform.lossyScale.x;
+        baseHalf = box.size.x * 0.5f * transform.lossyScale.x;
         ball = FindFirstObjectByType<Ball>();
         cam = Camera.main;
         ApplyColor();
@@ -67,7 +82,9 @@ public class Paddle : MonoBehaviour
     public void ResetPaddle()
     {
         ReleaseFinger();
+        ClearEffects();
         target = 0f;
+        approaching = false;
         transform.position = home;
         if (rb != null) rb.position = home;
     }
@@ -80,56 +97,134 @@ public class Paddle : MonoBehaviour
         ApplyColor();
     }
 
+    // ---------------------------------------------------------------- power-ups
+
+    public void SetSize(float multiplier, float seconds)
+    {
+        size = multiplier;
+        sizeTimer = seconds;
+        ApplySize();
+    }
+
+    public void Freeze(float seconds) => frozenTimer = seconds;
+    public void Reverse(float seconds) => reversedTimer = seconds;
+    public void MakeHeavy(float seconds) => heavyTimer = seconds;
+
+    public void ClearEffects()
+    {
+        size = 1f;
+        sizeTimer = frozenTimer = reversedTimer = heavyTimer = 0f;
+        ApplySize();
+    }
+
+    void ApplySize()
+    {
+        if (baseScale == Vector3.zero) return; // not awake yet
+        transform.localScale = new Vector3(baseScale.x * size, baseScale.y, baseScale.z);
+    }
+
+    void TickEffects(float dt)
+    {
+        frozenTimer = Mathf.Max(0f, frozenTimer - dt);
+        reversedTimer = Mathf.Max(0f, reversedTimer - dt);
+        heavyTimer = Mathf.Max(0f, heavyTimer - dt);
+        if (sizeTimer > 0f)
+        {
+            sizeTimer -= dt;
+            if (sizeTimer <= 0f) { size = 1f; ApplySize(); }
+        }
+    }
+
+    // ---------------------------------------------------------------- update
+
     void Update()
     {
         if (Time.timeScale == 0f) return; // paused
 
+        TickEffects(Time.deltaTime);
         if (isCpu) ThinkCpu();
         else ReadTouch();
 
         flash = Mathf.MoveTowards(flash, 0f, Time.deltaTime * 5f);
         if (glow != null) glow.color = WithAlpha(color, (0.45f + 0.55f * flash) * GlowStrength);
-        if (body != null) body.color = Color.Lerp(color, Color.white, flash * 0.7f);
+        if (body != null) body.color = Color.Lerp(EffectColor(), Color.white, flash * 0.7f);
+    }
+
+    // Shows which effect is on the paddle
+    Color EffectColor()
+    {
+        if (frozenTimer > 0f) return new Color(0.75f, 0.95f, 1f);
+        if (heavyTimer > 0f) return Color.Lerp(color, Color.black, 0.45f);
+        if (reversedTimer > 0f && Mathf.Repeat(Time.time * 4f, 1f) < 0.5f) return Color.Lerp(color, Color.white, 0.5f);
+        return color;
     }
 
     void FixedUpdate()
     {
+        if (frozenTimer > 0f) return;
+
         float current = Offset(rb.position);
-        float next = isCpu ? Mathf.MoveTowards(current, target, cpuSpeed * Time.fixedDeltaTime) : target;
-        next = Mathf.Clamp(next, -range, range);
+        float next = target;
+        if (isCpu)
+        {
+            float speed = heavyTimer > 0f || reversedTimer > 0f ? cpuSpeed * 0.5f : cpuSpeed;
+            next = Mathf.MoveTowards(current, target, speed * Time.fixedDeltaTime);
+        }
+        else if (heavyTimer > 0f)
+        {
+            next = Mathf.MoveTowards(current, target, heavySpeed * Time.fixedDeltaTime);
+        }
+
+        // A bigger paddle stops sooner, so its ends stay inside the same lane
+        float reach = Mathf.Max(0f, range + baseHalf - HalfLength);
+        next = Mathf.Clamp(next, -reach, reach);
         rb.MovePosition(home + (Vector2)transform.right * next);
     }
 
     // ---------------------------------------------------------------- touch
 
+    // Uses the Input System package (the only input handling Android supports)
     void ReadTouch()
     {
-        if (Input.touchCount > 0)
+        Touchscreen screen = Touchscreen.current;
+        bool anyTouch = false, fingerStillDown = false;
+        if (screen != null)
         {
-            for (int i = 0; i < Input.touchCount; i++)
+            foreach (TouchControl t in screen.touches)
             {
-                Touch t = Input.GetTouch(i);
-                Vector2 p = cam.ScreenToWorldPoint(t.position);
+                bool down = t.press.isPressed;
+                if (!down && !t.press.wasReleasedThisFrame) continue;
+                anyTouch = true;
 
-                if (t.phase == TouchPhase.Began) TryGrab(t.fingerId, p);
-                if (t.fingerId != finger) continue;
+                int id = t.touchId.ReadValue();
+                Vector2 p = cam.ScreenToWorldPoint(t.position.ReadValue());
 
-                if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) ReleaseFinger();
-                else target = Offset(p);
-            }
-        }
-        else
-        {
-            // Mouse, so it can be tested in the editor
-            Vector2 p = cam.ScreenToWorldPoint(Input.mousePosition);
-            if (Input.GetMouseButtonDown(0)) TryGrab(MouseFinger, p);
-            if (finger == MouseFinger)
-            {
-                if (Input.GetMouseButton(0)) target = Offset(p);
+                if (t.press.wasPressedThisFrame) TryGrab(id, p);
+                if (id != finger) continue;
+
+                if (down) { target = FingerOffset(p); fingerStillDown = true; }
                 else ReleaseFinger();
             }
         }
+
+        // A finger whose release was missed: let go, so the paddle is never stuck
+        if (finger != NoFinger && finger != MouseFinger && !fingerStillDown) ReleaseFinger();
+        if (anyTouch) return;
+
+        // Mouse, so it can be tested in the editor
+        Mouse mouse = Mouse.current;
+        if (mouse == null) return;
+        Vector2 m = cam.ScreenToWorldPoint(mouse.position.ReadValue());
+        if (mouse.leftButton.wasPressedThisFrame) TryGrab(MouseFinger, m);
+        if (finger == MouseFinger)
+        {
+            if (mouse.leftButton.isPressed) target = FingerOffset(m);
+            else ReleaseFinger();
+        }
     }
+
+    // Reversed controls: the paddle goes the opposite way to your finger
+    float FingerOffset(Vector2 p) => reversedTimer > 0f ? -Offset(p) : Offset(p);
 
     void TryGrab(int id, Vector2 worldPoint)
     {
@@ -139,7 +234,7 @@ public class Paddle : MonoBehaviour
         float along = Vector2.Dot(rel, transform.right);
         float depth = Vector2.Dot(rel, transform.up);
 
-        bool inLane = Mathf.Abs(along) <= range + HalfLength && depth >= -grabBehind && depth <= grabFront;
+        bool inLane = Mathf.Abs(along) <= range + baseHalf && depth >= -grabBehind && depth <= grabFront;
         if (!inLane) return;
 
         finger = id;
@@ -166,8 +261,17 @@ public class Paddle : MonoBehaviour
 
         if (approachSpeed < 0.1f)
         {
+            approaching = false;
             target = 0f; // ball going away: drift back to the middle
             return;
+        }
+
+        // Pick how far off to aim ONCE per incoming shot. (Re-rolling it every
+        // think made the misses average out, so even Easy hardly ever missed.)
+        if (!approaching)
+        {
+            approaching = true;
+            aimOffset = Random.Range(-1f, 1f) * cpuError * baseHalf;
         }
 
         // Where will the ball cross our line?
@@ -176,10 +280,10 @@ public class Paddle : MonoBehaviour
         float along = Vector2.Dot(rel + vel * time, transform.right);
 
         // Fold the path back in for side-wall bounces
-        float limit = range + HalfLength;
+        float limit = range + baseHalf;
         along = -limit + Mathf.PingPong(along + limit, limit * 2f);
 
-        target = along + Random.Range(-1f, 1f) * cpuError * HalfLength;
+        target = along + aimOffset;
     }
 
     // ---------------------------------------------------------------- helpers

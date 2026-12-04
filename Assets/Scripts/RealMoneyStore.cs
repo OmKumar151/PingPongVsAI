@@ -15,6 +15,10 @@ using UnityEngine;
 //      call done(true, ...) from its purchase-succeeded callback
 public static class RealMoneyStore
 {
+    // Paid items are hidden from the shop until a real store is connected.
+    // Set to true to show them again (they are free in test mode, see above).
+    public const bool Enabled = false;
+
     public static bool TestMode => Application.isEditor || Debug.isDebugBuild;
 
     public static void Buy(Cosmetic item, Action<bool, string> done)

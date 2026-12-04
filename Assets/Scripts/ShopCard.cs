@@ -13,10 +13,14 @@ public class ShopCard : MonoBehaviour
     public TMP_Text statusLabel;
     public Button button;
 
-    static readonly Color Equipped = new Color(0.45f, 1f, 0.35f);
-    static readonly Color Gold = new Color(1f, 0.8f, 0.2f);
-    static readonly Color Paid = new Color(1f, 0.25f, 0.75f);
-    static readonly Color Locked = new Color(0.6f, 0.6f, 0.7f);
+    // Solid card colours (no see-through)
+    static readonly Color Equipped = new Color(0.27f, 0.72f, 0.4f);
+    static readonly Color Gold = new Color(0.98f, 0.76f, 0.2f);
+    static readonly Color Paid = new Color(0.93f, 0.3f, 0.5f);
+    static readonly Color Locked = new Color(0.62f, 0.66f, 0.74f);
+    static readonly Color Card = new Color(0.2f, 0.24f, 0.31f);
+    static readonly Color LockedCard = new Color(0.14f, 0.16f, 0.21f);
+    static readonly Color PreviewBack = new Color(0.08f, 0.1f, 0.14f);
 
     public Cosmetic Item { get; private set; }
     ShopPanel shop;
@@ -29,9 +33,21 @@ public class ShopCard : MonoBehaviour
 
         if (item.kind == Cosmetic.Kind.Skin)
         {
-            preview.color = new Color(0.05f, 0.03f, 0.1f);
+            // Just the paddle, in the middle
+            preview.color = PreviewBack;
             bar.color = item.paddleColor;
+            bar.rectTransform.anchoredPosition = Vector2.zero;
+            dot.gameObject.SetActive(false);
+        }
+        else if (item.kind == Cosmetic.Kind.Ball)
+        {
+            // Just the ball, bigger, in its own shape
+            preview.color = PreviewBack;
             dot.color = item.ballColor;
+            if (item.ballSprite != null) dot.sprite = item.ballSprite;
+            dot.rectTransform.anchoredPosition = Vector2.zero;
+            dot.rectTransform.sizeDelta = new Vector2(90f, 90f);
+            bar.gameObject.SetActive(false);
         }
         else
         {
@@ -51,7 +67,7 @@ public class ShopCard : MonoBehaviour
         bool owned = Progress.Owns(Item);
         bool equipped = owned && shop.catalog.Equipped(Item.kind) == Item;
 
-        if (equipped) Show("EQUIPPED", Equipped);
+        if (equipped) Show("EQUIPPED", Color.white); // white on the green card
         else if (owned) Show("TAP TO USE", Color.white);
         else switch (Item.unlock)
         {
@@ -66,7 +82,7 @@ public class ShopCard : MonoBehaviour
                 break;
         }
 
-        frame.color = equipped ? Equipped : owned ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+        frame.color = equipped ? Equipped : owned ? Card : LockedCard;
     }
 
     void Show(string text, Color color)

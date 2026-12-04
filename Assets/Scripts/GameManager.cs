@@ -1,6 +1,7 @@
 ﻿using System.Collections;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
 // Runs a match. Every mode uses the same rule: a side that lets in
@@ -38,9 +39,12 @@ public class GameManager : MonoBehaviour
     public Vector2 fourPlayerView = new Vector2(12f, 11.4f);
 
     [Header("CPU difficulty (Easy, Normal, Hard)")]
-    public float[] cpuSpeed = { 4.5f, 6.5f, 9f };
-    public float[] cpuReaction = { 0.25f, 0.15f, 0.07f };
-    public float[] cpuError = { 0.9f, 0.5f, 0.2f };
+    [Tooltip("How fast the CPU paddle moves")]
+    public float[] cpuSpeed = { 3.5f, 5.5f, 8f };
+    [Tooltip("Seconds between CPU decisions")]
+    public float[] cpuReaction = { 0.35f, 0.2f, 0.1f };
+    [Tooltip("Aim error per shot. Above about 1.2 the CPU sometimes misses completely")]
+    public float[] cpuError = { 1.7f, 1.3f, 0.6f };
 
     [Header("Coins earned per match")]
     [Tooltip("Beating the CPU on Easy, Normal, Hard")]
@@ -48,6 +52,9 @@ public class GameManager : MonoBehaviour
     public int loseCoins = 10;
     [Tooltip("Any 2 Players, 2 vs 2 or 4 Players match")]
     public int multiplayerCoins = 20;
+
+    [Header("Abilities mode (power-ups)")]
+    public Abilities abilities;
 
     [Header("Skins & themes")]
     public CosmeticApplier cosmetics;
@@ -59,6 +66,8 @@ public class GameManager : MonoBehaviour
     public GameObject gameOverPanel;
     public TMP_Text winnerText;
     public TMP_Text rewardText;
+    [Tooltip("Counts up the coins won, on the game-over screen")]
+    public CoinCounter rewardCoins;
 
     [Header("Audio")]
     public AudioSource sfx;
@@ -136,6 +145,11 @@ public class GameManager : MonoBehaviour
         playing = true;
         bestRally = 0;
         reachedTopSpeed = false;
+        if (abilities != null)
+        {
+            abilities.Stop();
+            if (Settings.Abilities) abilities.Begin(goals, mode == Mode.FourPlayers);
+        }
         UpdateLabels();
         Serve();
     }
@@ -146,6 +160,21 @@ public class GameManager : MonoBehaviour
         Play(clickSound);
         Time.timeScale = 0f;
         pausePanel.SetActive(true);
+    }
+
+    // Android Back button (Escape on a keyboard): pause, resume, or leave the results
+    void Update()
+    {
+        if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
+        if (pausePanel.activeSelf) Resume();
+        else if (gameOverPanel.activeSelf) ShowMenu();
+        else Pause();
+    }
+
+    // The app went to the background (call, home button...): pause the match
+    void OnApplicationPause(bool paused)
+    {
+        if (paused && !pausePanel.activeSelf) Pause();
     }
 
     public void Resume()
@@ -223,6 +252,7 @@ public class GameManager : MonoBehaviour
     {
         playing = false;
         StopServe();
+        if (abilities != null) abilities.Stop();
         ball.ResetBall();
         Play(winSound);
 
@@ -231,9 +261,11 @@ public class GameManager : MonoBehaviour
         else
             winnerText.text = winner.sideName + " WINS!";
         winnerText.color = winner.color;
+        int coinsBefore = Progress.Coins;
         rewardText.text = GiveRewards(winner);
 
         gameOverPanel.SetActive(true);
+        if (rewardCoins != null) rewardCoins.CountFrom(coinsBefore);
     }
 
     // Coins + achievements at the end of a match. Returns the text to show.
@@ -245,11 +277,11 @@ public class GameManager : MonoBehaviour
         Progress.AddCoins(coins);
         Progress.RecordMatch();
 
-        string text = "+" + coins + " COINS";
+        var unlocked = new System.Collections.Generic.List<string>();
         void Check(bool earned, string id)
         {
             if (earned && Progress.UnlockAchievement(id))
-                text += "\n<size=80%>ACHIEVEMENT: " + Achievements.Get(id).title.ToUpper();
+                unlocked.Add(Achievements.Get(id).title.ToUpper());
         }
 
         Check(soloWin, "first_win");
@@ -262,7 +294,11 @@ public class GameManager : MonoBehaviour
         Check(mode == Mode.FourPlayers, "party");
         Check(Progress.MatchesPlayed >= 25, "veteran");
         Check(Progress.TotalEarned >= 1000, "rich");
-        return text;
+
+        // A small faded header, then one achievement per line
+        if (unlocked.Count == 0) return "";
+        string header = unlocked.Count == 1 ? "NEW ACHIEVEMENT" : "NEW ACHIEVEMENTS";
+        return "<size=70%><alpha=#99>" + header + "</size><alpha=#FF>\n" + string.Join("\n", unlocked);
     }
 
     // ================================================================ serving

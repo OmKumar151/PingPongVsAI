@@ -4,7 +4,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The Skins & Themes window: two tabs of cards. Tap a card to use it,
+// The Skins & Themes window: three tabs of cards (paddles, balls, themes). Tap a card to use it,
 // or to buy / see how to unlock it.
 public class ShopPanel : MonoBehaviour
 {
@@ -16,10 +16,10 @@ public class ShopPanel : MonoBehaviour
     public ScrollRect scroll;
 
     [Header("UI")]
-    public TMP_Text coinsLabel;
     public TMP_Text achievementsLabel;
     public TMP_Text messageLabel;
     public Image skinsTab;
+    public Image ballsTab;
     public Image themesTab;
     public GameObject confirmPanel;
     public TMP_Text confirmText;
@@ -56,6 +56,12 @@ public class ShopPanel : MonoBehaviour
         ShowTab(Cosmetic.Kind.Skin);
     }
 
+    public void ShowBalls()
+    {
+        Play(clickSound);
+        ShowTab(Cosmetic.Kind.Ball);
+    }
+
     public void ShowThemes()
     {
         Play(clickSound);
@@ -68,11 +74,16 @@ public class ShopPanel : MonoBehaviour
     {
         if (cards.Count > 0) return;
         foreach (Cosmetic c in catalog.skins) AddCard(c);
+        foreach (Cosmetic c in catalog.balls) AddCard(c);
         foreach (Cosmetic c in catalog.themes) AddCard(c);
     }
 
+    // Paid items stay out of the shop while RealMoneyStore is switched off
+    static bool ShowInShop(Cosmetic c) => c.unlock != Cosmetic.UnlockType.RealMoney || RealMoneyStore.Enabled;
+
     void AddCard(Cosmetic c)
     {
+        if (!ShowInShop(c)) return;
         ShopCard card = Instantiate(cardPrefab, grid);
         card.name = c.displayName;
         card.Setup(c, this);
@@ -82,18 +93,22 @@ public class ShopPanel : MonoBehaviour
     void ShowTab(Cosmetic.Kind kind)
     {
         foreach (ShopCard card in cards) card.gameObject.SetActive(card.Item.kind == kind);
-        skinsTab.color = TabColor(skinsTab.color, kind == Cosmetic.Kind.Skin);
-        themesTab.color = TabColor(themesTab.color, kind == Cosmetic.Kind.Theme);
+        if (tabColors == null) tabColors = new[] { skinsTab.color, ballsTab.color, themesTab.color };
+        skinsTab.color = TabColor(tabColors[0], kind == Cosmetic.Kind.Skin);
+        ballsTab.color = TabColor(tabColors[1], kind == Cosmetic.Kind.Ball);
+        themesTab.color = TabColor(tabColors[2], kind == Cosmetic.Kind.Theme);
         scroll.verticalNormalizedPosition = 1f;
         RefreshAll();
     }
 
-    static Color TabColor(Color c, bool active) => new Color(c.r, c.g, c.b, active ? 1f : 0.3f);
+    Color[] tabColors; // each tab's own colour, read once
+
+    // Inactive tabs are a darker, still solid, version of their colour
+    static Color TabColor(Color c, bool active) => active ? c : Color.Lerp(c, new Color(0.1f, 0.12f, 0.16f), 0.65f);
 
     void RefreshAll()
     {
         foreach (ShopCard card in cards) card.Refresh();
-        coinsLabel.text = Progress.Coins.ToString();
         achievementsLabel.text = "ACHIEVEMENTS  " + Progress.AchievementCount() + " / " + Achievements.All.Length;
     }
 

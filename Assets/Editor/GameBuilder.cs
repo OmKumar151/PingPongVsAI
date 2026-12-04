@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEditor.Events;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -10,7 +12,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
-// One-time setup tool: menu "Tools > Neon Pong > Build Game".
+// One-time setup tool: menu "Tools > Paddle Clash > Build Game".
 // It creates the prefabs (Paddle, Ball, Wall, Goal) and the Game scene with
 // every object placed, wired and coloured. After that, everything is plain
 // objects you edit in the Inspector — this file is not used by the game and
@@ -25,20 +27,29 @@ public static partial class GameBuilder
     const string UnlitMatPath = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/Sprite-Unlit-Default.mat";
     const string FontPath = "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset";
 
-    // Palette
-    static readonly Color Blue = new Color(0f, 0.9f, 1f);
-    static readonly Color Pink = new Color(1f, 0.25f, 0.75f);
-    static readonly Color Green = new Color(0.45f, 1f, 0.35f);
-    static readonly Color Orange = new Color(1f, 0.6f, 0.15f);
-    static readonly Color SkyBlue = new Color(0.4f, 0.55f, 1f);
-    static readonly Color Coral = new Color(1f, 0.45f, 0.45f);
-    static readonly Color WallColor = new Color(0.6f, 0.4f, 1f);
-    static readonly Color BarrierColor = new Color(0.55f, 0.55f, 0.65f);
-    static readonly Color Gold = new Color(1f, 0.8f, 0.2f);
+    // Palette: solid, sporty colours (no neon)
+    static readonly Color Blue = new Color(0.2f, 0.55f, 0.95f);
+    static readonly Color Pink = new Color(0.93f, 0.3f, 0.5f);
+    static readonly Color Green = new Color(0.27f, 0.72f, 0.4f);
+    static readonly Color Orange = new Color(0.98f, 0.55f, 0.18f);
+    static readonly Color SkyBlue = new Color(0.35f, 0.72f, 0.95f);
+    static readonly Color Coral = new Color(0.95f, 0.45f, 0.4f);
+    static readonly Color WallColor = new Color(0.93f, 0.94f, 0.96f);
+    static readonly Color BarrierColor = new Color(0.55f, 0.58f, 0.65f);
+    static readonly Color Gold = new Color(0.98f, 0.76f, 0.2f);
+    static readonly Color GoodColor = new Color(0.27f, 0.72f, 0.4f);
+    static readonly Color BadColor = new Color(0.9f, 0.3f, 0.3f);
+    static readonly Color ShieldColor = new Color(0.27f, 0.72f, 0.4f, 0.95f);
+    // UI
+    static readonly Color Neutral = new Color(0.4f, 0.45f, 0.54f);       // Back / Quit / No buttons
+    static readonly Color PanelColor = new Color(0.13f, 0.16f, 0.22f);   // pop-up windows (solid)
+    static readonly Color ScreenColor = new Color(0.09f, 0.11f, 0.15f);  // full-screen pages (solid)
+    static readonly Color Dim = new Color(0.03f, 0.04f, 0.07f, 0.82f);   // behind pop-ups
+    static readonly Color DarkText = new Color(0.1f, 0.12f, 0.17f);
 
     // Sorting orders (back to front)
     const int OrderBackground = -100, OrderDecor = -40, OrderLabel = -30, OrderWall = 2,
-              OrderPaddleGlow = 4, OrderPaddle = 5, OrderBallGlow = 8, OrderTrail = 9, OrderBall = 10, OrderSparks = 20;
+              OrderPaddleGlow = 4, OrderPaddle = 5, OrderPowerUp = 6, OrderBallGlow = 8, OrderTrail = 9, OrderBall = 10, OrderSparks = 20;
 
     static Material unlit;
     static TMP_FontAsset font;
@@ -50,9 +61,9 @@ public static partial class GameBuilder
 
     // Sprites
     static Sprite sPaddle, sPaddleGlow, sBall, sGlow, sWall, sDash, sRing, sGoalGlow, sSpark, sBackground,
-                  sButton, sPanel, sPause;
+                  sButton, sPanel, sPanelOutline, sPause, sPowerUp, sCoin;
 
-    [MenuItem("Tools/Neon Pong/Build Game")]
+    [MenuItem("Tools/Paddle Clash/Build Game")]
     public static void Build()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
@@ -74,6 +85,7 @@ public static partial class GameBuilder
         GameObject ballPrefab = BuildBallPrefab();
         GameObject wallPrefab = BuildWallPrefab();
         GameObject goalPrefab = BuildGoalPrefab();
+        PowerUp[] powerUpPrefabs = BuildPowerUpPrefabs();
 
         // ---------- scene
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -95,6 +107,14 @@ public static partial class GameBuilder
         gm.serveSound = Sound("serve");
         gm.goalSound = Sound("goal");
         gm.winSound = Sound("win");
+
+        // Abilities mode: drops the power-up prefabs on the table
+        Abilities abilities = new GameObject("Abilities (power-ups)").AddComponent<Abilities>();
+        abilities.powerUps = powerUpPrefabs;
+        abilities.sfx = gm.sfx;
+        abilities.goodSound = Sound("powerup_good");
+        abilities.badSound = Sound("powerup_bad");
+        gm.abilities = abilities;
 
         BuildVersusArena(gm, paddlePrefab, wallPrefab, goalPrefab);
         BuildFourPlayerArena(gm, paddlePrefab, wallPrefab, goalPrefab);
@@ -121,21 +141,16 @@ public static partial class GameBuilder
         EditorSceneManager.SaveScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), ScenePath);
         SetBuildScenes();
 
-        // Mobile: landscape only
-        PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
-        PlayerSettings.allowedAutorotateToPortrait = false;
-        PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
-        PlayerSettings.allowedAutorotateToLandscapeLeft = true;
-        PlayerSettings.allowedAutorotateToLandscapeRight = true;
+        SetLandscape();
 
         AssetDatabase.SaveAssets();
-        Debug.Log("Neon Pong: built prefabs in " + PrefabDir + " and scene " + ScenePath + ". Press Play!");
+        Debug.Log("Paddle Clash: built prefabs in " + PrefabDir + " and scene " + ScenePath + ". Press Play!");
     }
 
     // ==================================================================== arenas
 
     // Builds the Game scene, then the MainMenu scene.
-    [MenuItem("Tools/Neon Pong/Build Everything")]
+    [MenuItem("Tools/Paddle Clash/Build Everything")]
     public static void BuildAll()
     {
         Build();
@@ -150,10 +165,10 @@ public static partial class GameBuilder
         gm.versusArena = arena.gameObject;
 
         // Decoration
-        SpriteRenderer dash = MakeSprite("Centre Line", arena, sDash, WithAlpha(WallColor, 0.35f), OrderDecor);
+        SpriteRenderer dash = MakeSprite("Centre Line", arena, sDash, WithAlpha(WallColor, 0.6f), OrderDecor);
         dash.drawMode = SpriteDrawMode.Tiled;
         dash.size = new Vector2(0.2f, halfH * 2f);
-        SpriteRenderer ring = MakeSprite("Centre Ring", arena, sRing, WithAlpha(WallColor, 0.25f), OrderDecor);
+        SpriteRenderer ring = MakeSprite("Centre Ring", arena, sRing, WithAlpha(WallColor, 0.5f), OrderDecor);
         ring.transform.localScale = Vector3.one * 0.6f;
         themeDecor.Add(dash);
         themeDecor.Add(ring);
@@ -187,14 +202,16 @@ public static partial class GameBuilder
         foreach (Paddle d in gm.doublesPaddles) d.gameObject.SetActive(false);
 
         // Score labels (small, near the top)
-        TMP_Text leftLabel = WorldLabel(arena, "Left Score", new Vector2(-1.4f, 3.5f), 0f, WithAlpha(Blue, 0.45f), 12f);
-        TMP_Text rightLabel = WorldLabel(arena, "Right Score", new Vector2(1.4f, 3.5f), 0f, WithAlpha(Pink, 0.45f), 12f);
+        TMP_Text leftLabel = WorldLabel(arena, "Left Score", new Vector2(-1.4f, 3.5f), 0f, WithAlpha(Blue, 0.85f), 12f);
+        TMP_Text rightLabel = WorldLabel(arena, "Right Score", new Vector2(1.4f, 3.5f), 0f, WithAlpha(Pink, 0.85f), 12f);
 
         // Goals (behind each end)
         Goal left = MakeGoal(goalPrefab, arena, "Goal Left (Blue team)", new Vector2(-halfW - 0.8f, 0f), new Vector2(1f, 14f),
                              "BLUE", Blue, new[] { p1, d1, d2 }, leftLabel, null);
         Goal right = MakeGoal(goalPrefab, arena, "Goal Right (Pink team)", new Vector2(halfW + 0.8f, 0f), new Vector2(1f, 14f),
                               "PINK", Pink, new[] { p2, d3, d4 }, rightLabel, null);
+        left.shield = Shield(wallPrefab, arena, new Vector2(-7.95f, 0f), new Vector2(0.25f, halfH * 2f));
+        right.shield = Shield(wallPrefab, arena, new Vector2(7.95f, 0f), new Vector2(0.25f, halfH * 2f));
         gm.versusGoals = new[] { left, right };
     }
 
@@ -205,7 +222,7 @@ public static partial class GameBuilder
         Transform arena = new GameObject("Arena 4 Players").transform;
         gm.fourPlayerArena = arena.gameObject;
 
-        SpriteRenderer ring = MakeSprite("Centre Ring", arena, sRing, WithAlpha(WallColor, 0.25f), OrderDecor);
+        SpriteRenderer ring = MakeSprite("Centre Ring", arena, sRing, WithAlpha(WallColor, 0.5f), OrderDecor);
         ring.transform.localScale = Vector3.one * 0.75f;
         themeDecor.Add(ring);
 
@@ -245,11 +262,14 @@ public static partial class GameBuilder
                                       vertical ? new Vector2(0.3f, inner * 2f) : new Vector2(inner * 2f, 0.3f), BarrierColor);
             barrier.SetActive(false);
 
-            TMP_Text label = WorldLabel(side, "Lives", s.outward * 2.5f, s.rot, WithAlpha(s.color, 0.45f), 9f);
+            TMP_Text label = WorldLabel(side, "Lives", s.outward * 2.5f, s.rot, WithAlpha(s.color, 0.85f), 9f);
 
             Vector2 goalSize = vertical ? new Vector2(0.6f, 12f) : new Vector2(12f, 0.6f);
-            goals.Add(MakeGoal(goalPrefab, side, "Goal", s.outward * (half + 0.8f), goalSize,
-                               s.name, s.color, new[] { p }, label, barrier));
+            Goal goal = MakeGoal(goalPrefab, side, "Goal", s.outward * (half + 0.8f), goalSize,
+                                 s.name, s.color, new[] { p }, label, barrier);
+            goal.shield = Shield(wallPrefab, side, s.outward * half,
+                                 vertical ? new Vector2(0.25f, inner * 2f) : new Vector2(inner * 2f, 0.25f));
+            goals.Add(goal);
         }
         gm.fourPlayerGoals = goals.ToArray();
 
@@ -274,12 +294,18 @@ public static partial class GameBuilder
         Image icon = new GameObject("Icon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
         icon.transform.SetParent(pause.transform, false);
         icon.sprite = sPause;
+        icon.color = DarkText;
         icon.raycastTarget = false;
         ((RectTransform)icon.transform).sizeDelta = new Vector2(70f, 70f);
         UnityEventTools.AddPersistentListener(pause.onClick, gm.Pause);
+        if (gm.abilities != null)
+        {
+            gm.abilities.messageLabel = MakeText(hud, "Power-up Message", "", 54, Color.white, new Vector2(0f, 250f), new Vector2(1400f, 80f));
+            gm.abilities.messageLabel.raycastTarget = false;
+        }
 
         // ---- Pause
-        RectTransform pausePanel = Panel("Pause", canvas, new Color(0f, 0f, 0f, 0.6f));
+        RectTransform pausePanel = Panel("Pause", canvas, Dim);
         gm.pausePanel = pausePanel.gameObject;
         RectTransform pBox = Box(pausePanel, new Vector2(760f, 700f), Blue);
         MakeText(pBox, "Header", "PAUSED", 100, Blue, new Vector2(0f, 230f), new Vector2(700f, 140f));
@@ -288,14 +314,26 @@ public static partial class GameBuilder
         UnityEventTools.AddPersistentListener(MakeButton(pBox, "Menu", "MENU", Pink, new Vector2(0f, -260f), new Vector2(520f, 130f)).onClick, gm.ShowMenu);
 
         // ---- Game over
-        RectTransform over = Panel("Game Over", canvas, new Color(0f, 0f, 0f, 0.6f));
+        RectTransform over = Panel("Game Over", canvas, Dim);
         gm.gameOverPanel = over.gameObject;
+        // Top to bottom: winner, coins won, achievements, then the two buttons
+        // side by side, with clear gaps so nothing touches.
         RectTransform oBox = Box(over, new Vector2(900f, 800f), Pink);
-        gm.winnerText = MakeText(oBox, "Winner", "BLUE WINS!", 110, Blue, new Vector2(0f, 260f), new Vector2(860f, 160f));
-        gm.rewardText = MakeText(oBox, "Rewards", "+50 COINS", 46, Gold, new Vector2(0f, 95f), new Vector2(820f, 170f));
+        gm.winnerText = MakeText(oBox, "Winner", "BLUE WINS!", 100, Blue, new Vector2(0f, 270f), new Vector2(840f, 140f));
+        gm.rewardCoins = CoinCounter(oBox, "Coins Won", new Vector2(0f, 140f), true, gm.sfx);
+        gm.rewardText = MakeText(oBox, "Achievements", "", 34, Gold, new Vector2(0f, -5f), new Vector2(780f, 170f));
         gm.rewardText.textWrappingMode = TextWrappingModes.Normal;
-        UnityEventTools.AddPersistentListener(MakeButton(oBox, "Play Again", "PLAY AGAIN", Green, new Vector2(0f, -110f), new Vector2(560f, 130f)).onClick, gm.RestartButton);
-        UnityEventTools.AddPersistentListener(MakeButton(oBox, "Menu", "MENU", Pink, new Vector2(0f, -270f), new Vector2(560f, 130f)).onClick, gm.ShowMenu);
+        gm.rewardText.enableAutoSizing = true; // several achievements shrink to fit
+        gm.rewardText.fontSizeMin = 22f;
+        gm.rewardText.fontSizeMax = 34f;
+        gm.rewardText.lineSpacing = 8f;
+        gm.rewardText.overflowMode = TextOverflowModes.Ellipsis;
+        Button again = MakeButton(oBox, "Play Again", "PLAY AGAIN", Green, new Vector2(-205f, -270f), new Vector2(380f, 120f));
+        Button toMenu = MakeButton(oBox, "Menu", "MENU", Pink, new Vector2(205f, -270f), new Vector2(380f, 120f));
+        again.GetComponentInChildren<TMP_Text>().fontSize = 52;
+        toMenu.GetComponentInChildren<TMP_Text>().fontSize = 52;
+        UnityEventTools.AddPersistentListener(again.onClick, gm.RestartButton);
+        UnityEventTools.AddPersistentListener(toMenu.onClick, gm.ShowMenu);
 
         hud.gameObject.SetActive(false);
         pausePanel.gameObject.SetActive(false);
@@ -325,7 +363,7 @@ public static partial class GameBuilder
 
     static SettingsPanel BuildSettingsPanel(Transform canvas, AudioClip click, AudioSource sfx)
     {
-        RectTransform panel = Panel("Settings", canvas, new Color(0f, 0f, 0f, 0.7f));
+        RectTransform panel = Panel("Settings", canvas, Dim);
         SettingsPanel s = panel.gameObject.AddComponent<SettingsPanel>();
         s.sfx = sfx;
         s.clickSound = click;
@@ -338,7 +376,7 @@ public static partial class GameBuilder
         Button cpu = MakeButton(box, "CPU Difficulty", "CPU", Pink, new Vector2(0f, 60f), size);
         Button points = MakeButton(box, "Points To Win", "POINTS", Green, new Vector2(0f, -70f), size);
         Button vibration = MakeButton(box, "Vibration", "VIBRATION", Orange, new Vector2(0f, -200f), size);
-        Button back = SmallButton(box, "Back", "BACK", WallColor, new Vector2(0f, -345f));
+        Button back = SmallButton(box, "Back", "BACK", Neutral, new Vector2(0f, -345f));
 
         s.soundLabel = RowLabel(sound);
         s.difficultyLabel = RowLabel(cpu);
@@ -353,6 +391,70 @@ public static partial class GameBuilder
 
         panel.gameObject.SetActive(false);
         return s;
+    }
+
+    // Coin counter: styled like the game's other windows (solid slate panel with
+    // a coloured border), the coin inside on the left, then the amount.
+    // showChange adds a "+50" that fades out.
+    static CoinCounter CoinCounter(Transform parent, string name, Vector2 pos, bool showChange, AudioSource sfx)
+    {
+        RectTransform plate = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+        plate.SetParent(parent, false);
+        plate.anchoredPosition = pos;
+        plate.sizeDelta = new Vector2(160f, 92f); // CoinCounter resizes it to the number at runtime
+        Image fill = plate.GetComponent<Image>();
+        fill.sprite = sPanel;
+        fill.type = Image.Type.Sliced;
+        fill.color = PanelColor;
+        fill.raycastTarget = false;
+
+        Image border = new GameObject("Border", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        border.transform.SetParent(plate, false);
+        border.rectTransform.anchorMin = Vector2.zero;
+        border.rectTransform.anchorMax = Vector2.one;
+        border.rectTransform.offsetMin = border.rectTransform.offsetMax = Vector2.zero;
+        border.sprite = sPanelOutline;
+        border.type = Image.Type.Sliced;
+        border.color = Gold;
+        border.raycastTarget = false;
+
+        // The coin sits inside the panel, left of the number
+        Image coin = new GameObject("Coin", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        coin.transform.SetParent(plate, false);
+        coin.rectTransform.anchorMin = coin.rectTransform.anchorMax = new Vector2(0f, 0.5f);
+        coin.rectTransform.anchoredPosition = new Vector2(50f, 0f);
+        coin.rectTransform.sizeDelta = new Vector2(60f, 60f);
+        coin.sprite = sCoin;
+        coin.preserveAspect = true;
+        coin.raycastTarget = false;
+
+        // The number starts just right of the coin; CoinCounter sizes its box
+        // and the plate to fit, so the plate is only as long as the number
+        TMP_Text amount = MakeText(plate, "Amount", "0", 54, Color.white, Vector2.zero, new Vector2(60f, 80f));
+        amount.rectTransform.anchorMin = amount.rectTransform.anchorMax = new Vector2(0f, 0.5f);
+        amount.rectTransform.pivot = new Vector2(0f, 0.5f);
+        amount.rectTransform.anchoredPosition = new Vector2(92f, 0f);
+        amount.alignment = TextAlignmentOptions.Left;
+        amount.raycastTarget = false;
+
+        CoinCounter counter = plate.gameObject.AddComponent<CoinCounter>();
+        counter.amount = amount;
+        counter.coin = coin.rectTransform;
+        counter.sfx = sfx;
+        counter.tickSound = Sound("coin");
+
+        if (showChange)
+        {
+            // "+50" sits just past the plate's right end and moves with it
+            TMP_Text change = MakeText(plate, "Change", "", 50, Gold, Vector2.zero, new Vector2(200f, 80f));
+            change.rectTransform.anchorMin = change.rectTransform.anchorMax = new Vector2(1f, 0.5f);
+            change.rectTransform.pivot = new Vector2(0f, 0.5f);
+            change.rectTransform.anchoredPosition = new Vector2(18f, 0f);
+            change.alignment = TextAlignmentOptions.Left;
+            change.raycastTarget = false;
+            counter.change = change;
+        }
+        return counter;
     }
 
     static TMP_Text RowLabel(Button b)
@@ -408,7 +510,17 @@ public static partial class GameBuilder
         Image img = rt.GetComponent<Image>();
         img.sprite = sPanel;
         img.type = Image.Type.Sliced;
-        img.color = rim;
+        img.color = PanelColor;
+
+        Image border = new GameObject("Border", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        border.transform.SetParent(rt, false);
+        border.rectTransform.anchorMin = Vector2.zero;
+        border.rectTransform.anchorMax = Vector2.one;
+        border.rectTransform.offsetMin = border.rectTransform.offsetMax = Vector2.zero;
+        border.sprite = sPanelOutline;
+        border.type = Image.Type.Sliced;
+        border.color = rim;
+        border.raycastTarget = false;
         return rt;
     }
 
@@ -429,13 +541,14 @@ public static partial class GameBuilder
         cb.normalColor = Color.white;
         cb.highlightedColor = Color.white;
         cb.selectedColor = Color.white;
-        cb.pressedColor = new Color(0.6f, 0.6f, 0.6f);
+        cb.pressedColor = new Color(0.78f, 0.78f, 0.78f);
         cb.fadeDuration = 0.05f;
         b.colors = cb;
 
         if (!string.IsNullOrEmpty(label))
         {
-            TMP_Text t = MakeText(rt, "Label", label, 64, color, Vector2.zero, size);
+            // Light buttons get dark text, the rest white. Nudged up to sit on the face, above the lip.
+            TMP_Text t = MakeText(rt, "Label", label, 64, LabelColor(color), new Vector2(0f, 5f), size);
             t.raycastTarget = false;
         }
         return b;
@@ -673,6 +786,63 @@ public static partial class GameBuilder
         return g;
     }
 
+    // Green wall in front of a goal, raised by the Shield power-up
+    static GameObject Shield(GameObject wallPrefab, Transform parent, Vector2 pos, Vector2 size)
+    {
+        GameObject go = Wall(wallPrefab, parent, "Shield (power-up)", pos, size, ShieldColor);
+        go.SetActive(false);
+        return go;
+    }
+
+    // One prefab per power-up, in Assets/Prefabs/PowerUps. Green helps you, red hurts you.
+    static PowerUp[] BuildPowerUpPrefabs()
+    {
+        EnsureFolder("Assets/Prefabs", "PowerUps");
+        var defs = new (PowerUp.Effect effect, string title, string icon, float seconds)[]
+        {
+            (PowerUp.Effect.BigPaddle, "BIG PADDLE", "BIG", 8f),
+            (PowerUp.Effect.Shield, "SHIELD", "WALL", 6f),
+            (PowerUp.Effect.FreezeRivals, "FREEZE RIVALS", "ICE", 2.5f),
+            (PowerUp.Effect.TinyPaddle, "TINY PADDLE", "TINY", 7f),
+            (PowerUp.Effect.HeavyPaddle, "HEAVY PADDLE", "SLOW", 6f),
+            (PowerUp.Effect.Reversed, "REVERSED", "FLIP", 5f),
+        };
+
+        var list = new List<PowerUp>();
+        foreach (var d in defs)
+        {
+            GameObject go = new GameObject(d.title);
+            CircleCollider2D trigger = go.AddComponent<CircleCollider2D>();
+            trigger.isTrigger = true;
+            trigger.radius = 0.45f;
+
+            PowerUp p = go.AddComponent<PowerUp>();
+            p.effect = d.effect;
+            p.title = d.title;
+            p.duration = d.seconds;
+
+            p.token = MakeSprite("Token", go.transform, sPowerUp, p.IsGood ? GoodColor : BadColor, OrderPowerUp);
+            p.token.transform.localScale = Vector3.one * 0.9f;
+
+            TextMeshPro icon = new GameObject("Icon").AddComponent<TextMeshPro>();
+            icon.transform.SetParent(go.transform, false);
+            icon.rectTransform.sizeDelta = new Vector2(0.72f, 0.4f);
+            icon.font = font;
+            icon.text = d.icon;
+            icon.fontStyle = FontStyles.Bold;
+            icon.enableAutoSizing = true;
+            icon.fontSizeMin = 1f;
+            icon.fontSizeMax = 3f;
+            icon.color = new Color(0.06f, 0.06f, 0.1f);
+            icon.alignment = TextAlignmentOptions.Center;
+            icon.textWrappingMode = TextWrappingModes.NoWrap;
+            icon.sortingOrder = OrderPowerUp + 1;
+
+            list.Add(SavePrefab(go, "PowerUps/" + d.title).GetComponent<PowerUp>());
+        }
+        return list.ToArray();
+    }
+
     static SpriteRenderer GoalGlow(Transform parent, string name, Color color, Vector2 pos, float rot, Vector2 scale)
     {
         SpriteRenderer sr = MakeSprite(name, parent, sGoalGlow, WithAlpha(color, 0.18f), OrderDecor);
@@ -711,7 +881,7 @@ public static partial class GameBuilder
         cam.orthographic = true;
         cam.orthographicSize = 5.2f;
         cam.clearFlags = CameraClearFlags.SolidColor;
-        cam.backgroundColor = new Color(0.02f, 0.01f, 0.05f);
+        cam.backgroundColor = new Color(0.09f, 0.22f, 0.4f);
         UniversalAdditionalCameraData data = go.AddComponent<UniversalAdditionalCameraData>();
         data.renderPostProcessing = true;
         go.AddComponent<CameraFit>();
@@ -734,11 +904,11 @@ public static partial class GameBuilder
         AssetDatabase.CreateAsset(profile, path);
 
         Bloom bloom = profile.Add<Bloom>(true);
-        bloom.threshold.Override(0.75f);
-        bloom.intensity.Override(1.4f);
+        bloom.threshold.Override(0.9f);
+        bloom.intensity.Override(0f);       // flat by default; a theme's Bloom value can turn it up
         bloom.scatter.Override(0.7f);
         Vignette vignette = profile.Add<Vignette>(true);
-        vignette.intensity.Override(0.3f);
+        vignette.intensity.Override(0.2f);
         vignette.smoothness.Override(0.5f);
         foreach (VolumeComponent c in profile.components)
         {
@@ -751,6 +921,220 @@ public static partial class GameBuilder
         v.isGlobal = true;
         v.sharedProfile = profile;
         return v;
+    }
+
+    // ==================================================================== Android builds
+
+    const string IconDir = "Assets/Art/Icon/";
+    const string TestApkPath = "Builds/Android/PaddleClash-test.apk";
+    const string ReleaseDir = "Builds/Android/Release/";
+
+    // The app's permanent id on Google Play. It can NEVER change after the first upload.
+    const string PackageName = "com.odamtechnologies.paddleclash";
+    const string CompanyName = "ODAM Technologies";
+    // Version shown to players. The version code (a whole number) goes up by
+    // itself with every release build, as Google Play requires.
+    const string VersionName = "0.1.0";
+    // Google Play requires new apps to target Android 16 (API 36) since Aug 2026
+    const int TargetApi = 36;
+
+    // Sets everything both Android builds need: name, package, version,
+    // IL2CPP + ARM64, Android 16 target, landscape, scenes and the app icon.
+    [MenuItem("Tools/Paddle Clash/Android: Set Up Build Settings")]
+    public static void SetupAndroidBuild()
+    {
+        UseNewInputSystemOnly();
+        if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+
+        NamedBuildTarget android = NamedBuildTarget.Android;
+        PlayerSettings.companyName = CompanyName;
+        PlayerSettings.productName = "Paddle Clash";
+        PlayerSettings.SetApplicationIdentifier(android, PackageName);
+        PlayerSettings.bundleVersion = VersionName;
+        if (PlayerSettings.Android.bundleVersionCode < 1) PlayerSettings.Android.bundleVersionCode = 1;
+        PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;     // Android 6.0+
+        PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)TargetApi;
+        PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
+        PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;         // what Google Play requires
+        PlayerSettings.Android.renderOutsideSafeArea = true;  // SafeArea keeps the UI clear of notches
+        PlayerSettings.Android.optimizedFramePacing = true;    // smoother 60 fps
+        SetLandscape();
+        SetBuildScenes();
+        SetAppIcon();
+
+        AssetDatabase.SaveAssets();
+        Debug.Log("Paddle Clash: Android build settings ready (" + PackageName + ", v" + VersionName + ", API " + TargetApi + ").");
+    }
+
+    // A test .apk to install directly on a phone (development build, free test purchases)
+    [MenuItem("Tools/Paddle Clash/Android: Build Test APK")]
+    public static void BuildAndroidTestApk()
+    {
+        if (!ReadyForAndroid("Android: Build Test APK")) return;
+        SetupAndroidBuild();
+        EditorUserBuildSettings.buildAppBundle = false;
+        EditorUserBuildSettings.development = true;
+        BuildAndroid(TestApkPath, BuildOptions.Development);
+    }
+
+    // The .aab you upload to Google Play: a signed release build. Each one gets
+    // the next version code automatically.
+    [MenuItem("Tools/Paddle Clash/Android: Build Release AAB (Google Play)")]
+    public static void BuildAndroidReleaseAab()
+    {
+        if (!ReadyForAndroid("Android: Build Release AAB (Google Play)")) return;
+        if (!KeystoreReady()) return;
+
+        SetupAndroidBuild();
+        EditorUserBuildSettings.buildAppBundle = true;
+        EditorUserBuildSettings.development = false;
+
+        int code = PlayerSettings.Android.bundleVersionCode + 1;
+        PlayerSettings.Android.bundleVersionCode = code;
+        AssetDatabase.SaveAssets();
+
+        string path = ReleaseDir + "PaddleClash-" + VersionName + "-" + code + ".aab";
+        if (!BuildAndroid(path, BuildOptions.None))
+        {
+            PlayerSettings.Android.bundleVersionCode = code - 1; // failed: don't use up the number
+            AssetDatabase.SaveAssets();
+        }
+    }
+
+    // Input handling and platform must be right before building. Switching platform
+    // reloads every script, and building in that same step can freeze the build
+    // ("Extracting serialization inputs"), so the first click only switches.
+    static bool ReadyForAndroid(string menuName)
+    {
+        if (!UseNewInputSystemOnly()) return false; // Unity restarts first
+        if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android) return true;
+
+        SetupAndroidBuild();
+        EditorUtility.DisplayDialog("Paddle Clash",
+            "Switched to Android. Wait for Unity to finish loading, then click\n" +
+            "Tools > Paddle Clash > " + menuName + " again.", "OK");
+        return false;
+    }
+
+    // Release builds must be signed with your own upload key. Unity never saves the
+    // passwords to disk, so they are typed in again each time Unity is opened.
+    static bool KeystoreReady()
+    {
+        bool hasKey = PlayerSettings.Android.useCustomKeystore
+                      && !string.IsNullOrEmpty(PlayerSettings.Android.keystoreName)
+                      && System.IO.File.Exists(PlayerSettings.Android.keystoreName)
+                      && !string.IsNullOrEmpty(PlayerSettings.Android.keyaliasName);
+        bool hasPasswords = !string.IsNullOrEmpty(PlayerSettings.Android.keystorePass)
+                            && !string.IsNullOrEmpty(PlayerSettings.Android.keyaliasPass);
+        if (hasKey && hasPasswords) return true;
+
+        string how = hasKey
+            ? "Enter the keystore password and the key password:\n" +
+              "Edit > Project Settings > Player > Android tab > Publishing Settings.\n\n" +
+              "(Unity forgets them every time it closes, on purpose.)"
+            : "Release builds need your upload key (keystore). Create it once:\n\n" +
+              "1. Edit > Project Settings > Player > Android tab > Publishing Settings\n" +
+              "2. Keystore Manager > Keystore... > Create New > Anywhere\n" +
+              "3. Save it OUTSIDE the project, e.g. Documents\\PaddleClash-keys\n" +
+              "4. Fill in the passwords and a key alias, then Add Key\n" +
+              "5. Back up the file and passwords: without them you can never update the app.";
+        EditorUtility.DisplayDialog("Paddle Clash: signing key needed", how, "OK");
+        SettingsService.OpenProjectSettings("Project/Player");
+        return false;
+    }
+
+    static bool BuildAndroid(string path, BuildOptions options)
+    {
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+        BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        {
+            scenes = new[] { MenuScenePath, ScenePath },
+            locationPathName = path,
+            target = BuildTarget.Android,
+            targetGroup = BuildTargetGroup.Android,
+            options = options,
+        });
+
+        bool ok = report.summary.result == BuildResult.Succeeded;
+        if (ok)
+        {
+            Debug.Log("Paddle Clash: built " + path + " (" + report.summary.totalSize / (1024 * 1024) + " MB)");
+            EditorUtility.RevealInFinder(path);
+        }
+        else Debug.LogError("Paddle Clash: Android build failed (" + report.summary.totalErrors + " errors), see the Console.");
+        if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
+        return ok;
+    }
+
+    // Android only allows one input system. The game uses the Input System package,
+    // so "Active Input Handling" must be "Input System Package (New)". Changing it
+    // needs a restart: returns false if it had to be changed.
+    static bool UseNewInputSystemOnly()
+    {
+        const int NewInputSystem = 1; // 0 = old Input Manager, 1 = new, 2 = both
+        Object playerSettings = Unsupported.GetSerializedAssetInterfaceSingleton("PlayerSettings");
+        if (playerSettings == null) return true;
+
+        SerializedObject settings = new SerializedObject(playerSettings);
+        SerializedProperty input = settings.FindProperty("activeInputHandler");
+        if (input == null || input.intValue == NewInputSystem) return true;
+
+        input.intValue = NewInputSystem;
+        settings.ApplyModifiedProperties();
+        AssetDatabase.SaveAssets();
+        if (EditorUtility.DisplayDialog("Paddle Clash",
+                "Active Input Handling is now \"Input System Package (New)\" (Android needs a single input system).\n\n" +
+                "Unity must restart for this. After it reopens, click the Tools > Paddle Clash > Android build item again.",
+                "Restart now", "Later"))
+            EditorApplication.OpenProject(System.IO.Directory.GetCurrentDirectory());
+        return false;
+    }
+
+    static void SetLandscape()
+    {
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+        PlayerSettings.allowedAutorotateToPortrait = false;
+        PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+        PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+        PlayerSettings.allowedAutorotateToLandscapeRight = true;
+    }
+
+    // icon.png everywhere; on Android 8+ the adaptive icon uses the two layers
+    // (icon_background + icon_foreground) so the phone can crop it to its own shape.
+    static void SetAppIcon()
+    {
+        Texture2D full = IconTexture("icon");
+        Texture2D back = IconTexture("icon_background");
+        Texture2D front = IconTexture("icon_foreground");
+        if (full == null) { Debug.LogWarning("Paddle Clash: no icon found in " + IconDir); return; }
+
+        PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { full }, IconKind.Any);
+        foreach (PlatformIconKind kind in PlayerSettings.GetSupportedIconKinds(NamedBuildTarget.Android))
+        {
+            PlatformIcon[] icons = PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, kind);
+            foreach (PlatformIcon icon in icons)
+            {
+                if (icon.maxLayerCount >= 2 && back != null && front != null) icon.SetTextures(back, front);
+                else icon.SetTexture(full);
+            }
+            PlayerSettings.SetPlatformIcons(NamedBuildTarget.Android, kind, icons);
+        }
+    }
+
+    static Texture2D IconTexture(string name)
+    {
+        string path = IconDir + name + ".png";
+        AssetDatabase.ImportAsset(path);
+        TextureImporter imp = AssetImporter.GetAtPath(path) as TextureImporter;
+        if (imp == null) return null;
+        imp.textureType = TextureImporterType.Default;
+        imp.mipmapEnabled = false;
+        imp.alphaIsTransparency = true;
+        imp.maxTextureSize = 1024;
+        imp.textureCompression = TextureImporterCompression.Uncompressed;
+        imp.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }
 
     // ==================================================================== helpers
@@ -771,6 +1155,10 @@ public static partial class GameBuilder
 
     static Color WithAlpha(Color c, float a) => new Color(c.r, c.g, c.b, a);
 
+    // Readable text on a solid button of this colour
+    static Color LabelColor(Color button) =>
+        0.299f * button.r + 0.587f * button.g + 0.114f * button.b > 0.68f ? DarkText : Color.white;
+
     static void EnsureFolder(string parent, string name)
     {
         if (!AssetDatabase.IsValidFolder(parent + "/" + name)) AssetDatabase.CreateFolder(parent, name);
@@ -790,7 +1178,13 @@ public static partial class GameBuilder
         sBackground = SpriteAsset("background", 54f, Vector4.zero);
         sButton = SpriteAsset("ui_button", 100f, new Vector4(44, 44, 44, 44));
         sPanel = SpriteAsset("ui_panel", 100f, new Vector4(40, 40, 40, 40));
+        sPanelOutline = SpriteAsset("ui_panel_outline", 100f, new Vector4(40, 40, 40, 40));
         sPause = SpriteAsset("icon_pause", 100f, Vector4.zero);
+        sPowerUp = SpriteAsset("powerup", 128f, Vector4.zero);
+        sCoin = SpriteAsset("coin", 256f, Vector4.zero);
+        // Ball skin shapes, same size as the ball
+        foreach (string shape in new[] { "ball_square", "ball_diamond", "ball_hex", "ball_star", "ball_ring" })
+            SpriteAsset(shape, 320f, Vector4.zero);
     }
 
     // Border = left, bottom, right, top (pixels) for 9-slicing

@@ -30,10 +30,18 @@ public class CosmeticApplier : MonoBehaviour
 
     public Cosmetic CurrentSkin => catalog.Equipped(Cosmetic.Kind.Skin);
     public Cosmetic CurrentTheme => catalog.Equipped(Cosmetic.Kind.Theme);
+    public Cosmetic CurrentBall => catalog.Equipped(Cosmetic.Kind.Ball);
 
     float[] glowAlpha; // each glow's full-strength transparency
+    Sprite defaultBall;
 
-    void Awake() => Apply();
+    void Awake()
+    {
+        // Remember the round ball, for ball skins without a shape of their own
+        if (ball != null && ball.body != null) defaultBall = ball.body.sprite;
+        else if (ballSprite != null) defaultBall = ballSprite.sprite;
+        Apply();
+    }
 
     public void Apply()
     {
@@ -45,10 +53,13 @@ public class CosmeticApplier : MonoBehaviour
         SetGlow(theme.glow);
         SetBloom(theme.bloom);
 
+        Cosmetic b = CurrentBall;
+        if (ball != null) ball.SetSkin(b.ballColor, b.trailColor, b.ballSprite != null ? b.ballSprite : defaultBall);
+        Tint(ballSprite, b.ballColor);
+        if (ballSprite != null) ballSprite.sprite = b.ballSprite != null ? b.ballSprite : defaultBall;
+        Tint(ballGlow, b.ballColor);
+
         Cosmetic skin = CurrentSkin;
-        if (ball != null) ball.SetSkin(skin.ballColor, skin.trailColor);
-        Tint(ballSprite, skin.ballColor);
-        Tint(ballGlow, skin.ballColor);
         Tint(paddleBody, skin.paddleColor);
         Tint(paddleGlow, skin.paddleColor);
     }

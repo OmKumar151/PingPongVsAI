@@ -15,7 +15,7 @@ public static partial class GameBuilder
 
     // ==================================================================== main menu scene
 
-    [MenuItem("Tools/Neon Pong/Build Main Menu")]
+    [MenuItem("Tools/Paddle Clash/Build Main Menu")]
     public static void BuildMainMenu()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
@@ -36,9 +36,9 @@ public static partial class GameBuilder
         // ---- Backdrop: a frozen rally behind the menu, in the equipped theme + skin
         SpriteRenderer bg = MakeSprite("Background", null, sBackground, Color.white, OrderBackground);
         Transform deco = new GameObject("Decoration").transform;
-        SpriteRenderer ring = MakeSprite("Centre Ring", deco, sRing, WithAlpha(WallColor, 0.25f), OrderDecor);
+        SpriteRenderer ring = MakeSprite("Centre Ring", deco, sRing, WithAlpha(WallColor, 0.5f), OrderDecor);
         ring.transform.localScale = Vector3.one * 1.1f;
-        SpriteRenderer dash = MakeSprite("Centre Line", deco, sDash, WithAlpha(WallColor, 0.2f), OrderDecor);
+        SpriteRenderer dash = MakeSprite("Centre Line", deco, sDash, WithAlpha(WallColor, 0.6f), OrderDecor);
         dash.drawMode = SpriteDrawMode.Tiled;
         dash.size = new Vector2(0.2f, 9f);
         SpriteRenderer wallTop = DecoWall(deco, "Wall Top", 4.75f);
@@ -75,30 +75,36 @@ public static partial class GameBuilder
         Transform canvas = BuildCanvas();
 
         // ---- Home screen: classic stacked buttons
-        RectTransform home = Panel("Home", canvas, new Color(0f, 0f, 0f, 0.35f));
+        RectTransform home = Panel("Home", canvas, new Color(0.03f, 0.04f, 0.07f, 0.55f));
         RectTransform homeSafe = SafeRect(home);
-        MakeText(homeSafe, "Title", "NEON PONG", 170, Blue, new Vector2(0f, 330f), new Vector2(1400f, 210f));
-        MakeText(homeSafe, "Subtitle", "ARCADE TABLE TENNIS", 40, new Color(1f, 1f, 1f, 0.7f), new Vector2(0f, 210f), new Vector2(1400f, 60f));
+        MakeText(homeSafe, "Title", "PADDLE CLASH", 150, Color.white, new Vector2(0f, 330f), new Vector2(1400f, 210f));
+        MakeText(homeSafe, "Subtitle", "ARCADE TABLE TENNIS", 40, Gold, new Vector2(0f, 210f), new Vector2(1400f, 60f));
         Button play = MenuButton(homeSafe, "Play", "PLAY", Blue, new Vector2(0f, 75f));
         Button skins = MenuButton(homeSafe, "Skins & Themes", "SKINS & THEMES", Pink, new Vector2(0f, -65f));
         Button settingsButton = MenuButton(homeSafe, "Settings", "SETTINGS", SkyBlue, new Vector2(0f, -205f));
-        Button quit = MenuButton(homeSafe, "Quit", "QUIT", WallColor, new Vector2(0f, -345f));
+        Button quit = MenuButton(homeSafe, "Quit", "QUIT", Neutral, new Vector2(0f, -345f));
 
         // ---- Mode select screen
-        RectTransform modes = Panel("Select Mode", canvas, new Color(0f, 0f, 0f, 0.35f));
+        RectTransform modes = Panel("Select Mode", canvas, new Color(0.03f, 0.04f, 0.07f, 0.55f));
         RectTransform modesSafe = SafeRect(modes);
-        MakeText(modesSafe, "Header", "SELECT MODE", 100, Blue, new Vector2(0f, 330f), new Vector2(1400f, 140f));
+        MakeText(modesSafe, "Header", "SELECT MODE", 100, Color.white, new Vector2(0f, 330f), new Vector2(1400f, 140f));
         ModeButton(menu, modesSafe, "1 PLAYER", "vs CPU", 0, Blue, new Vector2(-340f, 100f));
         ModeButton(menu, modesSafe, "2 PLAYERS", "1 vs 1", 1, Pink, new Vector2(340f, 100f));
         ModeButton(menu, modesSafe, "2 VS 2", "doubles: top + bottom", 2, Green, new Vector2(-340f, -110f));
         ModeButton(menu, modesSafe, "4 PLAYERS", "last one standing", 3, Orange, new Vector2(340f, -110f));
-        Button back = SmallButton(modesSafe, "Back", "BACK", WallColor, new Vector2(0f, -330f));
+        Button back = SmallButton(modesSafe, "Back", "BACK", Neutral, new Vector2(-370f, -335f));
+        Button abilities = MakeButton(modesSafe, "Abilities Switch", "ABILITIES: OFF", Gold, new Vector2(230f, -335f), new Vector2(640f, 130f));
+        menu.abilitiesLabel = abilities.GetComponentInChildren<TMP_Text>();
+        menu.abilitiesLabel.fontSize = 50;
+        UnityEventTools.AddPersistentListener(abilities.onClick, menu.ToggleAbilities);
         modes.gameObject.SetActive(false);
 
         // ---- Coins, top right
         RectTransform topBar = SafeRect(canvas);
         topBar.name = "Top Bar";
-        menu.coinsLabel = CoinCounter(topBar);
+        CoinCounter menuCoins = CoinCounter(topBar, "Coins", new Vector2(-40f, -30f), false, menu.sfx);
+        RectTransform mc = (RectTransform)menuCoins.transform;
+        mc.anchorMin = mc.anchorMax = mc.pivot = Vector2.one;
 
         // ---- Pop-up windows
         SettingsPanel settings = BuildSettingsPanel(canvas, menu.clickSound, menu.sfx);
@@ -106,6 +112,8 @@ public static partial class GameBuilder
 
         menu.homePanel = home.gameObject;
         menu.modesPanel = modes.gameObject;
+        menu.shop = shop;
+        menu.settings = settings;
         UnityEventTools.AddPersistentListener(play.onClick, menu.ShowModes);
         UnityEventTools.AddPersistentListener(skins.onClick, shop.Open);
         UnityEventTools.AddPersistentListener(settingsButton.onClick, settings.Open);
@@ -115,7 +123,7 @@ public static partial class GameBuilder
         EditorSceneManager.SaveScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), MenuScenePath);
         SetBuildScenes();
         AssetDatabase.SaveAssets();
-        Debug.Log("Neon Pong: built main menu scene " + MenuScenePath + ". Press Play!");
+        Debug.Log("Paddle Clash: built main menu scene " + MenuScenePath + ". Press Play!");
     }
 
     static Button MenuButton(Transform parent, string name, string label, Color color, Vector2 pos)
@@ -125,22 +133,6 @@ public static partial class GameBuilder
         return b;
     }
 
-    // Coin icon + amount, pinned to the top-right corner
-    static TMP_Text CoinCounter(Transform parent)
-    {
-        RectTransform holder = new GameObject("Coins", typeof(RectTransform)).GetComponent<RectTransform>();
-        holder.SetParent(parent, false);
-        holder.anchorMin = holder.anchorMax = holder.pivot = Vector2.one;
-        holder.anchoredPosition = new Vector2(-40f, -30f);
-        holder.sizeDelta = new Vector2(360f, 90f);
-
-        Image icon = UIImage("Coin Icon", holder, sBall, false, new Vector2(-140f, 0f), new Vector2(64f, 64f));
-        icon.color = Gold;
-
-        TMP_Text amount = MakeText(holder, "Amount", "0", 60, Gold, new Vector2(45f, 0f), new Vector2(270f, 90f));
-        amount.alignment = TextAlignmentOptions.Left;
-        return amount;
-    }
 
     static Image UIImage(string name, Transform parent, Sprite sprite, bool sliced, Vector2 pos, Vector2 size)
     {
@@ -182,7 +174,7 @@ public static partial class GameBuilder
 
     static ShopPanel BuildShopPanel(Transform canvas, CosmeticCatalog catalog, CosmeticApplier looks, ShopCard cardPrefab, MainMenu menu)
     {
-        RectTransform panel = Panel("Skins & Themes", canvas, new Color(0.01f, 0f, 0.03f, 0.92f));
+        RectTransform panel = Panel("Skins & Themes", canvas, ScreenColor);
         ShopPanel shop = panel.gameObject.AddComponent<ShopPanel>();
         shop.catalog = catalog;
         shop.applier = looks;
@@ -195,21 +187,27 @@ public static partial class GameBuilder
         RectTransform safe = SafeRect(panel);
         MakeText(safe, "Header", "SKINS & THEMES", 80, Pink, new Vector2(0f, 455f), new Vector2(1000f, 110f));
 
-        shop.achievementsLabel = MakeText(safe, "Achievements", "ACHIEVEMENTS 0 / 10", 34, new Color(1f, 1f, 1f, 0.8f), Vector2.zero, new Vector2(700f, 90f));
+        shop.achievementsLabel = MakeText(safe, "Achievements", "ACHIEVEMENTS 0 / 10", 34, Color.white, Vector2.zero, new Vector2(700f, 90f));
         RectTransform ach = shop.achievementsLabel.rectTransform;
         ach.anchorMin = ach.anchorMax = ach.pivot = new Vector2(0f, 1f);
         ach.anchoredPosition = new Vector2(40f, -30f);
         shop.achievementsLabel.alignment = TextAlignmentOptions.Left;
-        shop.coinsLabel = CoinCounter(safe);
+        CoinCounter shopCoins = CoinCounter(safe, "Coins", new Vector2(-40f, -30f), false, menu.sfx);
+        RectTransform sc = (RectTransform)shopCoins.transform;
+        sc.anchorMin = sc.anchorMax = sc.pivot = Vector2.one;
 
         // Tabs
-        Button skinsTab = MakeButton(safe, "Skins Tab", "SKINS", Blue, new Vector2(-170f, 345f), new Vector2(320f, 90f));
-        Button themesTab = MakeButton(safe, "Themes Tab", "THEMES", Orange, new Vector2(170f, 345f), new Vector2(320f, 90f));
+        Button skinsTab = MakeButton(safe, "Paddles Tab", "PADDLES", Blue, new Vector2(-330f, 345f), new Vector2(300f, 90f));
+        Button ballsTab = MakeButton(safe, "Balls Tab", "BALLS", Green, new Vector2(0f, 345f), new Vector2(300f, 90f));
+        Button themesTab = MakeButton(safe, "Themes Tab", "THEMES", Orange, new Vector2(330f, 345f), new Vector2(300f, 90f));
         skinsTab.GetComponentInChildren<TMP_Text>().fontSize = 46;
+        ballsTab.GetComponentInChildren<TMP_Text>().fontSize = 46;
         themesTab.GetComponentInChildren<TMP_Text>().fontSize = 46;
         shop.skinsTab = skinsTab.image;
+        shop.ballsTab = ballsTab.image;
         shop.themesTab = themesTab.image;
         UnityEventTools.AddPersistentListener(skinsTab.onClick, shop.ShowSkins);
+        UnityEventTools.AddPersistentListener(ballsTab.onClick, shop.ShowBalls);
         UnityEventTools.AddPersistentListener(themesTab.onClick, shop.ShowThemes);
 
         // Scrolling grid of cards (5 per row)
@@ -217,7 +215,7 @@ public static partial class GameBuilder
         scrollRt.SetParent(safe, false);
         scrollRt.sizeDelta = new Vector2(1560f, 610f);
         scrollRt.anchoredPosition = new Vector2(0f, -20f);
-        scrollRt.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.3f);
+        scrollRt.GetComponent<Image>().color = new Color(0.06f, 0.075f, 0.1f);
 
         RectTransform viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
         viewport.SetParent(scrollRt, false);
@@ -250,16 +248,16 @@ public static partial class GameBuilder
         shop.grid = content;
 
         shop.messageLabel = MakeText(safe, "Message", "", 36, Gold, new Vector2(0f, -365f), new Vector2(1500f, 60f));
-        Button back = SmallButton(safe, "Back", "BACK", WallColor, new Vector2(0f, -455f));
+        Button back = SmallButton(safe, "Back", "BACK", Neutral, new Vector2(0f, -455f));
         UnityEventTools.AddPersistentListener(back.onClick, shop.Close);
 
         // Purchase confirmation
-        RectTransform confirm = Panel("Confirm Purchase", panel, new Color(0f, 0f, 0f, 0.6f));
+        RectTransform confirm = Panel("Confirm Purchase", panel, Dim);
         RectTransform box = Box(confirm, new Vector2(900f, 440f), Pink);
         shop.confirmText = MakeText(box, "Question", "BUY?", 50, Color.white, new Vector2(0f, 85f), new Vector2(820f, 180f));
         shop.confirmText.textWrappingMode = TextWrappingModes.Normal;
         Button yes = SmallButton(box, "Yes", "YES", Green, new Vector2(-200f, -115f));
-        Button no = SmallButton(box, "No", "NO", WallColor, new Vector2(200f, -115f));
+        Button no = SmallButton(box, "No", "NO", Neutral, new Vector2(200f, -115f));
         UnityEventTools.AddPersistentListener(yes.onClick, shop.ConfirmYes);
         UnityEventTools.AddPersistentListener(no.onClick, shop.ConfirmNo);
         shop.confirmPanel = confirm.gameObject;
@@ -282,11 +280,11 @@ public static partial class GameBuilder
         Button button = go.GetComponent<Button>();
         ColorBlock cb = button.colors;
         cb.normalColor = cb.highlightedColor = cb.selectedColor = Color.white;
-        cb.pressedColor = new Color(0.6f, 0.6f, 0.6f);
+        cb.pressedColor = new Color(0.78f, 0.78f, 0.78f);
         cb.fadeDuration = 0.05f;
         button.colors = cb;
 
-        Image preview = UIImage("Preview", rt, sButton, true, new Vector2(0f, 62f), new Vector2(236f, 160f));
+        Image preview = UIImage("Preview", rt, sPanel, true, new Vector2(0f, 62f), new Vector2(236f, 160f));
         Image dot = UIImage("Ball", preview.rectTransform, sBall, false, new Vector2(0f, 25f), new Vector2(52f, 52f));
         Image bar = UIImage("Paddle", preview.rectTransform, sPaddle, true, new Vector2(0f, -40f), new Vector2(150f, 28f));
 
@@ -349,7 +347,7 @@ public static partial class GameBuilder
     static readonly (string name, float hue, Cosmetic.UnlockType unlock, string value)[] ThemeTable =
     {
         ("Classic Table", -1f, Cosmetic.UnlockType.Free, ""),
-        ("Neon Grid", -1f, Cosmetic.UnlockType.Free, ""),
+        ("Night Court", -1f, Cosmetic.UnlockType.Free, ""),
         ("Retro Arcade", 0.12f, Cosmetic.UnlockType.Achievement, "rally_25"),
         ("Deep Sea", 0.58f, Cosmetic.UnlockType.Achievement, "teamwork"),
         ("Volcano", 0.03f, Cosmetic.UnlockType.Achievement, "party"),
@@ -376,15 +374,33 @@ public static partial class GameBuilder
         ("Starlight", 0.15f, Cosmetic.UnlockType.RealMoney, "$2.99"),
     };
 
-    // Themes that keep the full neon look (glow + bloom). The rest are flat.
-    static readonly HashSet<string> NeonThemes = new HashSet<string>
+    // Ball skins: name, hue (-1 = plain white), unlock, value, shape sprite ("" = round)
+    static readonly (string name, float hue, Cosmetic.UnlockType unlock, string value, string shape)[] BallTable =
     {
-        "Neon Grid", "Retro Arcade", "Synthwave", "Matrix", "Cyber City",
-        "Nebula", "Hologram", "Vaporwave", "Starlight",
+        ("Classic", -1f, Cosmetic.UnlockType.Free, "", ""),
+        ("Comet", 0.08f, Cosmetic.UnlockType.Achievement, "rally_25", ""),
+        ("Lucky Star", 0.14f, Cosmetic.UnlockType.Achievement, "flawless", "ball_star"),
+        ("Hex Nut", 0.6f, Cosmetic.UnlockType.Achievement, "party", "ball_hex"),
+        ("Pixel", 0.33f, Cosmetic.UnlockType.Coins, "150", "ball_square"),
+        ("Ruby", 0.98f, Cosmetic.UnlockType.Coins, "200", "ball_diamond"),
+        ("Donut", 0.9f, Cosmetic.UnlockType.Coins, "250", "ball_ring"),
+        ("Tennis", 0.2f, Cosmetic.UnlockType.Coins, "300", ""),
+        ("Pearl", 0.55f, Cosmetic.UnlockType.Coins, "400", ""),
+        ("Ember Cube", 0.05f, Cosmetic.UnlockType.Coins, "500", "ball_square"),
+        ("Amethyst", 0.78f, Cosmetic.UnlockType.Coins, "700", "ball_diamond"),
+        ("Halo", 0.15f, Cosmetic.UnlockType.Coins, "900", "ball_ring"),
+        ("Supernova", 0.95f, Cosmetic.UnlockType.RealMoney, "$0.99", "ball_star"),
+        ("Plasma Core", 0.85f, Cosmetic.UnlockType.RealMoney, "$0.99", ""),
+        ("Frost Gem", 0.52f, Cosmetic.UnlockType.RealMoney, "$0.99", "ball_diamond"),
+        ("Toxic Hex", 0.3f, Cosmetic.UnlockType.RealMoney, "$0.99", "ball_hex"),
+        ("Galaxy Ring", 0.72f, Cosmetic.UnlockType.RealMoney, "$1.99", "ball_ring"),
+        ("Gold Star", 0.13f, Cosmetic.UnlockType.RealMoney, "$1.99", "ball_star"),
+        ("Ice Cube", 0.5f, Cosmetic.UnlockType.RealMoney, "$1.99", "ball_square"),
+        ("Black Hole", 0.75f, Cosmetic.UnlockType.RealMoney, "$2.99", "ball_hex"),
     };
 
     // Bump this when the tables above change: an older catalog is rebuilt once.
-    const int CatalogVersion = 2;
+    const int CatalogVersion = 4;
 
     // Creates the cosmetic assets the first time only, so Inspector edits are kept.
     static CosmeticCatalog CreateCatalog()
@@ -395,12 +411,24 @@ public static partial class GameBuilder
         if (existing != null) AssetDatabase.DeleteAsset("Assets/Cosmetics");
 
         EnsureFolder("Assets", "Cosmetics");
-        EnsureFolder("Assets/Cosmetics", "Skins");
+        EnsureFolder("Assets/Cosmetics", "Paddle Skins");
+        EnsureFolder("Assets/Cosmetics", "Ball Skins");
         EnsureFolder("Assets/Cosmetics", "Themes");
 
         CosmeticCatalog catalog = ScriptableObject.CreateInstance<CosmeticCatalog>();
         catalog.skins = MakeCosmetics(Cosmetic.Kind.Skin, SkinTable);
         catalog.themes = MakeCosmetics(Cosmetic.Kind.Theme, ThemeTable);
+
+        var ballRows = new (string name, float hue, Cosmetic.UnlockType unlock, string value)[BallTable.Length];
+        for (int i = 0; i < BallTable.Length; i++)
+            ballRows[i] = (BallTable[i].name, BallTable[i].hue, BallTable[i].unlock, BallTable[i].value);
+        catalog.balls = MakeCosmetics(Cosmetic.Kind.Ball, ballRows);
+        for (int i = 0; i < BallTable.Length; i++)
+        {
+            if (BallTable[i].shape == "") continue;
+            catalog.balls[i].ballSprite = AssetDatabase.LoadAssetAtPath<Sprite>(SpriteDir + BallTable[i].shape + ".png");
+            EditorUtility.SetDirty(catalog.balls[i]);
+        }
         catalog.version = CatalogVersion;
         AssetDatabase.CreateAsset(catalog, path);
         return catalog;
@@ -409,7 +437,7 @@ public static partial class GameBuilder
     static Cosmetic[] MakeCosmetics(Cosmetic.Kind kind, (string name, float hue, Cosmetic.UnlockType unlock, string value)[] table)
     {
         var list = new List<Cosmetic>();
-        string folder = kind == Cosmetic.Kind.Skin ? "Skins/" : "Themes/";
+        string folder = kind == Cosmetic.Kind.Skin ? "Paddle Skins/" : kind == Cosmetic.Kind.Ball ? "Ball Skins/" : "Themes/";
 
         for (int i = 0; i < table.Length; i++)
         {
@@ -424,49 +452,47 @@ public static partial class GameBuilder
             if (row.unlock == Cosmetic.UnlockType.RealMoney)
             {
                 c.realPrice = row.value;
-                c.productId = "neonpong." + c.id;
+                c.productId = "paddleclash." + c.id;
             }
 
             // Paid items get a second colour, so they look a bit fancier
             bool fancy = row.unlock == Cosmetic.UnlockType.RealMoney;
-            bool neon = NeonThemes.Contains(row.name);
+            // Every theme is a flat, solid-coloured table: no glow, no bloom
+            c.backgroundTint = Color.clear;           // hides the old grid picture
+            c.glow = 0f;
+            c.bloom = 0f;
             if (row.name == "Classic Table")
             {
                 // The default: a plain blue table with white lines, no glow
                 c.cameraColor = new Color(0.09f, 0.22f, 0.4f);
-                c.backgroundTint = Color.clear;           // hides the grid picture
                 c.wallColor = new Color(0.93f, 0.94f, 0.96f);
                 c.decorColor = Color.white;
-                c.glow = 0f;
-                c.bloom = 0f;
+            }
+            else if (row.name == "Night Court")
+            {
+                // Second free table: dark slate with white lines
+                c.cameraColor = new Color(0.1f, 0.12f, 0.16f);
+                c.wallColor = new Color(0.85f, 0.87f, 0.9f);
+                c.decorColor = Color.white;
             }
             else if (row.hue >= 0f)
             {
                 float h = row.hue, h2 = Mathf.Repeat(row.hue + (fancy ? 0.14f : 0f), 1f);
                 c.ballColor = Color.HSVToRGB(h, 0.3f, 1f);
-                c.trailColor = Color.HSVToRGB(h2, 0.85f, 1f);
-                c.paddleColor = Color.HSVToRGB(h, 0.8f, 1f);
-                if (kind == Cosmetic.Kind.Theme && !neon)
+                c.trailColor = Color.HSVToRGB(h2, 0.6f, 1f);
+                c.paddleColor = Color.HSVToRGB(h, 0.65f, 0.95f);   // rich but not glowing
+                if (kind == Cosmetic.Kind.Ball) c.ballColor = Color.HSVToRGB(h, 0.6f, 1f);
+                if (kind == Cosmetic.Kind.Theme)
                 {
-                    // Flat theme: a coloured table, soft lines, a hint of glow
-                    c.cameraColor = Color.HSVToRGB(h, 0.55f, 0.3f);
-                    c.backgroundTint = Color.clear;
-                    c.wallColor = Color.HSVToRGB(h, 0.25f, 0.95f);
-                    c.decorColor = Color.HSVToRGB(h2, 0.2f, 1f);
-                    c.glow = 0.25f;
-                    c.bloom = 0f;
-                }
-                else
-                {
-                    c.backgroundTint = Color.HSVToRGB(h, 0.55f, 1f);
-                    c.cameraColor = Color.HSVToRGB(h, 0.8f, 0.07f);
-                    c.wallColor = Color.HSVToRGB(h, 0.6f, 1f);
-                    c.decorColor = Color.HSVToRGB(h2, 0.5f, 1f);
+                    // A coloured table with light walls and lines
+                    c.cameraColor = Color.HSVToRGB(h, 0.55f, 0.32f);
+                    c.wallColor = Color.HSVToRGB(h, 0.15f, 0.95f);
+                    c.decorColor = Color.HSVToRGB(h2, 0.15f, 1f);
                 }
             }
             else
             {
-                // Classic skin / Neon Grid theme: the original look
+                // Classic skin / ball: the default look
                 c.paddleColor = Blue;
                 c.wallColor = c.decorColor = WallColor;
             }

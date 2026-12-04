@@ -31,10 +31,25 @@ public static class Settings
         set => PlayerPrefs.SetInt("vibration", value ? 1 : 0);
     }
 
+    // Abilities mode: power-ups appear on the table
+    public static bool Abilities
+    {
+        get => PlayerPrefs.GetInt("abilities", 0) == 1;
+        set => PlayerPrefs.SetInt("abilities", value ? 1 : 0);
+    }
+
     public static int PointsToWin => PointOptions[PointsIndex];
 
     [RuntimeInitializeOnLoadMethod]
     static void ApplyVolume() => AudioListener.volume = Volumes[VolumeIndex];
+
+    // Phones: run at 60 fps (Android defaults to 30) and keep the screen on while playing
+    [RuntimeInitializeOnLoadMethod]
+    static void SetupDevice()
+    {
+        Application.targetFrameRate = 60;
+        Screen.sleepTimeout = SleepTimeout.NeverSleep;
+    }
 
     public static void Vibrate()
     {

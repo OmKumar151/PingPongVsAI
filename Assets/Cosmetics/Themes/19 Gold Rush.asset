@@ -19,11 +19,14 @@ MonoBehaviour:
   achievementId: 
   coinPrice: 0
   realPrice: $0.99
-  productId: neonpong.theme_gold_rush
+  productId: paddleclash.theme_gold_rush
+  paddleColor: {r: 0.95, g: 0.81415, b: 0.3325, a: 1}
   ballColor: {r: 1, g: 0.934, b: 0.7, a: 1}
-  trailColor: {r: 0.47300008, g: 1, b: 0.14999998, a: 1}
-  paddleColor: {r: 1, g: 0.824, b: 0.19999999, a: 1}
-  backgroundTint: {r: 1, g: 0.879, b: 0.45, a: 1}
-  cameraColor: {r: 0.07, g: 0.05768, b: 0.0139999995, a: 1}
-  wallColor: {r: 1, g: 0.868, b: 0.39999998, a: 1}
-  decorColor: {r: 0.69000006, g: 1, b: 0.5, a: 1}
+  trailColor: {r: 0.6280001, g: 1, b: 0.39999998, a: 1}
+  ballSprite: {fileID: 0}
+  backgroundTint: {r: 0, g: 0, b: 0, a: 0}
+  cameraColor: {r: 0.32, g: 0.28127998, b: 0.144, a: 1}
+  wallColor: {r: 0.95, g: 0.91865, b: 0.8075, a: 1}
+  decorColor: {r: 0.907, g: 1, b: 0.85, a: 1}
+  glow: 0
+  bloom: 0

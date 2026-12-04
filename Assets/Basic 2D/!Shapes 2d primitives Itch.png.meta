@@ -147,7 +147,8 @@ TextureImporter:
     secondaryTextures: []
     spriteCustomMetadata:
       entries: []
-    nameFileIdTable: {}
+    nameFileIdTable:
+      '!Shapes 2d primitives Itch_0': -6834732168052653982
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

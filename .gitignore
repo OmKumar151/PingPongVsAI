@@ -75,7 +75,7 @@ node_modules/
 ############################################
 
 # Builds
-# /Builds/
+/Builds/
 
 # Addressables
 # /Assets/AddressableAssetsData/*/*.bin*
