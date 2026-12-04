@@ -81,6 +81,7 @@ public class Abilities : MonoBehaviour
     public void Collect(PowerUp p, Paddle by)
     {
         Goal mine = SideOf(by);
+        if (!by.isCpu) Progress.RecordPowerUp();
 
         switch (p.effect)
         {

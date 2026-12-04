@@ -25,6 +25,7 @@ ExportedObj/
 *.csproj
 *.unityproj
 *.sln
+*.slnx
 *.suo
 *.tmp
 *.user
@@ -79,3 +80,6 @@ node_modules/
 
 # Addressables
 # /Assets/AddressableAssetsData/*/*.bin*
+# Signing keys: never commit
+*.keystore
+*.jks

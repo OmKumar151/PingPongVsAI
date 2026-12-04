@@ -71,6 +71,7 @@ public static partial class GameBuilder
         menu.sfx = menu.gameObject.AddComponent<AudioSource>();
         menu.sfx.playOnAwake = false;
         menu.clickSound = Sound("click");
+        menu.music = MusicPlayer(menu.transform, "menu_music");
 
         Transform canvas = BuildCanvas();
 
@@ -79,21 +80,30 @@ public static partial class GameBuilder
         RectTransform homeSafe = SafeRect(home);
         MakeText(homeSafe, "Title", "PADDLE CLASH", 150, Color.white, new Vector2(0f, 330f), new Vector2(1400f, 210f));
         MakeText(homeSafe, "Subtitle", "ARCADE TABLE TENNIS", 40, Gold, new Vector2(0f, 210f), new Vector2(1400f, 60f));
-        Button play = MenuButton(homeSafe, "Play", "PLAY", Blue, new Vector2(0f, 75f));
-        Button skins = MenuButton(homeSafe, "Skins & Themes", "SKINS & THEMES", Pink, new Vector2(0f, -65f));
-        Button settingsButton = MenuButton(homeSafe, "Settings", "SETTINGS", SkyBlue, new Vector2(0f, -205f));
-        Button quit = MenuButton(homeSafe, "Quit", "QUIT", Neutral, new Vector2(0f, -345f));
+        Button play = MenuButton(homeSafe, "Play", "PLAY", Blue, new Vector2(0f, 95f));
+        Button bestButton = MenuButton(homeSafe, "Best Scores", "BEST SCORES", Gold, new Vector2(0f, -30f));
+        Button skins = MenuButton(homeSafe, "Skins & Themes", "SKINS & THEMES", Pink, new Vector2(0f, -155f));
+        Button settingsButton = MenuButton(homeSafe, "Settings", "SETTINGS", SkyBlue, new Vector2(0f, -280f));
+        Button quit = MenuButton(homeSafe, "Quit", "QUIT", Neutral, new Vector2(0f, -405f));
+        Button statsButton = MakeButton(homeSafe, "Stats", "STATS", SkyBlue, Vector2.zero, new Vector2(260f, 95f));
+        RectTransform sb = (RectTransform)statsButton.transform;
+        sb.anchorMin = sb.anchorMax = sb.pivot = new Vector2(0f, 1f);
+        sb.anchoredPosition = new Vector2(40f, -30f);
+        statsButton.GetComponentInChildren<TMP_Text>().fontSize = 46;
 
         // ---- Mode select screen
         RectTransform modes = Panel("Select Mode", canvas, new Color(0.03f, 0.04f, 0.07f, 0.55f));
         RectTransform modesSafe = SafeRect(modes);
-        MakeText(modesSafe, "Header", "SELECT MODE", 100, Color.white, new Vector2(0f, 330f), new Vector2(1400f, 140f));
-        ModeButton(menu, modesSafe, "1 PLAYER", "vs CPU", 0, Blue, new Vector2(-340f, 100f));
-        ModeButton(menu, modesSafe, "2 PLAYERS", "1 vs 1", 1, Pink, new Vector2(340f, 100f));
-        ModeButton(menu, modesSafe, "2 VS 2", "doubles: top + bottom", 2, Green, new Vector2(-340f, -110f));
-        ModeButton(menu, modesSafe, "4 PLAYERS", "last one standing", 3, Orange, new Vector2(340f, -110f));
-        Button back = SmallButton(modesSafe, "Back", "BACK", Neutral, new Vector2(-370f, -335f));
-        Button abilities = MakeButton(modesSafe, "Abilities Switch", "ABILITIES: OFF", Gold, new Vector2(230f, -335f), new Vector2(640f, 130f));
+        MakeText(modesSafe, "Header", "SELECT MODE", 100, Color.white, new Vector2(0f, 385f), new Vector2(1400f, 140f));
+        ModeButton(menu, modesSafe, "1 PLAYER", "vs CPU", 0, Blue, new Vector2(-340f, 185f));
+        ModeButton(menu, modesSafe, "2 PLAYERS", "1 vs 1", 1, Pink, new Vector2(340f, 185f));
+        ModeButton(menu, modesSafe, "2 VS 2", "doubles: top + bottom", 2, Green, new Vector2(-340f, -15f));
+        ModeButton(menu, modesSafe, "4 PLAYERS", "last one standing", 3, Orange, new Vector2(340f, -15f));
+        Button tournament = MakeButton(modesSafe, "TOURNAMENT", "TOURNAMENT\n<size=55%><alpha=#AA>beat 5 CPU rivals in a row",
+                                       Coral, new Vector2(0f, -190f), new Vector2(1320f, 140f));
+        UnityEventTools.AddIntPersistentListener(tournament.onClick, menu.PlayMode, (int)GameManager.Mode.Tournament);
+        Button back = SmallButton(modesSafe, "Back", "BACK", Neutral, new Vector2(-370f, -370f));
+        Button abilities = MakeButton(modesSafe, "Abilities Switch", "ABILITIES: OFF", Gold, new Vector2(230f, -370f), new Vector2(640f, 130f));
         menu.abilitiesLabel = abilities.GetComponentInChildren<TMP_Text>();
         menu.abilitiesLabel.fontSize = 50;
         UnityEventTools.AddPersistentListener(abilities.onClick, menu.ToggleAbilities);
@@ -107,14 +117,20 @@ public static partial class GameBuilder
         mc.anchorMin = mc.anchorMax = mc.pivot = Vector2.one;
 
         // ---- Pop-up windows
-        SettingsPanel settings = BuildSettingsPanel(canvas, menu.clickSound, menu.sfx);
+        SettingsPanel settings = BuildSettingsPanel(canvas, menu.clickSound, menu.sfx, menu.music);
         ShopPanel shop = BuildShopPanel(canvas, catalog, looks, cardPrefab, menu);
+        BuildBestTimesPanel(canvas, menu);
+        BuildStatsPanel(canvas, menu);
+        BuildDailyPanel(canvas, menu);
+        menu.coinSound = Sound("coin");
 
         menu.homePanel = home.gameObject;
         menu.modesPanel = modes.gameObject;
         menu.shop = shop;
         menu.settings = settings;
         UnityEventTools.AddPersistentListener(play.onClick, menu.ShowModes);
+        UnityEventTools.AddPersistentListener(bestButton.onClick, menu.ShowBestTimes);
+        UnityEventTools.AddPersistentListener(statsButton.onClick, menu.OpenStats);
         UnityEventTools.AddPersistentListener(skins.onClick, shop.Open);
         UnityEventTools.AddPersistentListener(settingsButton.onClick, settings.Open);
         UnityEventTools.AddPersistentListener(quit.onClick, menu.Quit);
@@ -128,11 +144,104 @@ public static partial class GameBuilder
 
     static Button MenuButton(Transform parent, string name, string label, Color color, Vector2 pos)
     {
-        Button b = MakeButton(parent, name, label, color, pos, new Vector2(640f, 115f));
-        b.GetComponentInChildren<TMP_Text>().fontSize = 56;
+        Button b = MakeButton(parent, name, label, color, pos, new Vector2(640f, 105f));
+        b.GetComponentInChildren<TMP_Text>().fontSize = 52;
         return b;
     }
 
+    // Best Scores window: wins against the CPU, one tab per difficulty. Every place on
+    // the board is its own row object (Rank, Name, Score, Time) in a scrolling list.
+    static void BuildBestTimesPanel(Transform canvas, MainMenu menu)
+    {
+        RectTransform panel = Panel("Best Scores", canvas, Dim);
+        RectTransform box = Box(panel, new Vector2(1100f, 1000f), Gold);
+        MakeText(box, "Header", "BEST SCORES", 86, Gold, new Vector2(0f, 405f), new Vector2(1000f, 110f));
+        menu.bestHeader = MakeText(box, "Board", "", 34, Color.white, new Vector2(0f, 330f), new Vector2(1040f, 50f));
+
+        var tabs = new List<Image>();
+        string[] names = { "EASY", "NORMAL", "HARD" };
+        Color[] colors = { Green, Blue, Pink };
+        for (int i = 0; i < 3; i++)
+        {
+            Button tab = MakeButton(box, names[i] + " Tab", names[i], colors[i], new Vector2(-330f + 330f * i, 245f), new Vector2(300f, 90f));
+            tab.GetComponentInChildren<TMP_Text>().fontSize = 44;
+            UnityEventTools.AddIntPersistentListener(tab.onClick, menu.BestTimesTab, i);
+            tabs.Add(tab.image);
+        }
+        menu.bestTabs = tabs.ToArray();
+
+        // Column titles, lined up with the row cells below
+        RectTransform columns = new GameObject("Column Titles", typeof(RectTransform)).GetComponent<RectTransform>();
+        columns.SetParent(box, false);
+        columns.anchoredPosition = new Vector2(0f, 162f);
+        columns.sizeDelta = new Vector2(RowWidth, 50f);
+        Color dim = new Color(0.68f, 0.71f, 0.77f);
+        RowCells(columns, "#", "NAME", "SCORE", "TIME", 30, dim);
+
+        // Scrolling list
+        RectTransform scrollRt = new GameObject("Scores List", typeof(RectTransform), typeof(Image), typeof(ScrollRect)).GetComponent<RectTransform>();
+        scrollRt.SetParent(box, false);
+        scrollRt.anchoredPosition = new Vector2(0f, -95f);
+        scrollRt.sizeDelta = new Vector2(RowWidth + 40f, 470f);
+        Image listBg = scrollRt.GetComponent<Image>();
+        listBg.sprite = sPanel;
+        listBg.type = Image.Type.Sliced;
+        listBg.color = new Color(0.09f, 0.11f, 0.15f);
+
+        RectTransform viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
+        viewport.SetParent(scrollRt, false);
+        viewport.anchorMin = Vector2.zero;
+        viewport.anchorMax = Vector2.one;
+        viewport.offsetMin = new Vector2(20f, 12f);
+        viewport.offsetMax = new Vector2(-20f, -12f);
+
+        RectTransform content = new GameObject("Rows", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter)).GetComponent<RectTransform>();
+        content.SetParent(viewport, false);
+        content.anchorMin = new Vector2(0f, 1f);
+        content.anchorMax = Vector2.one;
+        content.pivot = new Vector2(0.5f, 1f);
+        content.sizeDelta = Vector2.zero;
+        VerticalLayoutGroup layout = content.GetComponent<VerticalLayoutGroup>();
+        layout.spacing = 8f;
+        layout.childAlignment = TextAnchor.UpperCenter;
+        layout.childControlWidth = layout.childControlHeight = false;
+        layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+        content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        var rows = new List<GameObject>();
+        for (int i = 0; i < Progress.BestScoresKept; i++)
+        {
+            RectTransform row = new GameObject("Row " + (i + 1), typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+            row.SetParent(content, false);
+            row.sizeDelta = new Vector2(RowWidth, 74f);
+            Image bg = row.GetComponent<Image>();
+            bg.sprite = sPanel;
+            bg.type = Image.Type.Sliced;
+            bg.color = i % 2 == 0 ? new Color(0.19f, 0.23f, 0.31f) : new Color(0.16f, 0.19f, 0.26f);
+            bg.raycastTarget = true; // lets a finger drag the list
+            RowCells(row, (i + 1).ToString(), "NAME", "3 - 0", "00:00.0", 38, Color.white);
+            rows.Add(row.gameObject);
+        }
+        menu.bestRows = rows.ToArray();
+
+        ScrollRect scroll = scrollRt.GetComponent<ScrollRect>();
+        scroll.content = content;
+        scroll.viewport = viewport;
+        scroll.horizontal = false;
+        scroll.movementType = ScrollRect.MovementType.Elastic;
+        scroll.scrollSensitivity = 40f;
+        menu.bestScroll = scroll;
+
+        menu.bestEmpty = MakeText(scrollRt, "No Scores Yet", "", 40, Color.white, Vector2.zero, new Vector2(RowWidth - 40f, 200f));
+        menu.bestEmpty.textWrappingMode = TextWrappingModes.Normal;
+        menu.bestEmpty.raycastTarget = false;
+
+        Button back = SmallButton(box, "Back", "BACK", Neutral, new Vector2(0f, -415f));
+        UnityEventTools.AddPersistentListener(back.onClick, menu.CloseBestTimes);
+
+        menu.bestPanel = panel.gameObject;
+        panel.gameObject.SetActive(false);
+    }
 
     static Image UIImage(string name, Transform parent, Sprite sprite, bool sliced, Vector2 pos, Vector2 size)
     {
@@ -168,6 +277,120 @@ public static partial class GameBuilder
         body = MakeSprite("Body", t, sPaddle, color, OrderPaddle);
         body.drawMode = SpriteDrawMode.Sliced;
         body.size = new Vector2(2f, 0.4f);
+    }
+
+    const float RowWidth = 940f;
+
+    // The four cells of a board row (Rank, Name, Score, Time), in that order
+    static void RowCells(Transform row, string rank, string name, string score, string time, float size, Color color)
+    {
+        TMP_Text r = MakeText(row, "Rank", rank, size, color, new Vector2(-415f, 0f), new Vector2(90f, 70f));
+        TMP_Text n = MakeText(row, "Name", name, size, color, new Vector2(-120f, 0f), new Vector2(420f, 70f));
+        n.alignment = TextAlignmentOptions.Left;
+        TMP_Text s = MakeText(row, "Score", score, size, color, new Vector2(185f, 0f), new Vector2(170f, 70f));
+        TMP_Text t = MakeText(row, "Time", time, size, color, new Vector2(375f, 0f), new Vector2(190f, 70f));
+        foreach (TMP_Text cell in new[] { r, n, s, t }) cell.raycastTarget = false;
+    }
+
+    // Daily reward: Day 1-7 tiles (today's in gold) and a CLAIM button
+    static void BuildDailyPanel(Transform canvas, MainMenu menu)
+    {
+        RectTransform panel = Panel("Daily Reward", canvas, Dim);
+        RectTransform box = Box(panel, new Vector2(1300f, 640f), Gold);
+        MakeText(box, "Header", "DAILY REWARD", 86, Gold, new Vector2(0f, 230f), new Vector2(1200f, 110f));
+
+        var days = new List<Image>();
+        for (int i = 0; i < 7; i++)
+        {
+            Image tile = UIImage("Day " + (i + 1), box, sPanel, true, new Vector2(-516f + 172f * i, 40f), new Vector2(156f, 200f));
+            tile.color = PanelColor;
+            MakeText(tile.rectTransform, "Day", "DAY " + (i + 1), 30, Color.white, new Vector2(0f, 68f), new Vector2(150f, 44f)).raycastTarget = false;
+            UIImage("Coin", tile.rectTransform, sCoin, false, new Vector2(0f, 6f), new Vector2(64f, 64f)).preserveAspect = true;
+            MakeText(tile.rectTransform, "Amount", Progress.DailyRewards[i].ToString(), 40, Color.white, new Vector2(0f, -60f), new Vector2(150f, 54f)).raycastTarget = false;
+            days.Add(tile);
+        }
+        menu.dailyDays = days.ToArray();
+
+        menu.dailyInfo = MakeText(box, "Info", "", 32, Color.white, new Vector2(0f, -120f), new Vector2(1220f, 100f));
+        menu.dailyInfo.textWrappingMode = TextWrappingModes.Normal;
+        Button claim = MakeButton(box, "Claim", "CLAIM", Green, new Vector2(0f, -235f), new Vector2(520f, 110f));
+        menu.dailyButtonLabel = claim.GetComponentInChildren<TMP_Text>();
+        menu.dailyButtonLabel.fontSize = 48;
+        UnityEventTools.AddPersistentListener(claim.onClick, menu.ClaimDaily);
+
+        menu.dailyPanel = panel.gameObject;
+        panel.gameObject.SetActive(false);
+    }
+
+    // Stats: one row object per stat (name on the left, value on the right), scrolling
+    static void BuildStatsPanel(Transform canvas, MainMenu menu)
+    {
+        RectTransform panel = Panel("Stats", canvas, Dim);
+        RectTransform box = Box(panel, new Vector2(1100f, 1000f), SkyBlue);
+        MakeText(box, "Header", "STATS", 86, SkyBlue, new Vector2(0f, 405f), new Vector2(1000f, 110f));
+
+        RectTransform scrollRt = new GameObject("Stats List", typeof(RectTransform), typeof(Image), typeof(ScrollRect)).GetComponent<RectTransform>();
+        scrollRt.SetParent(box, false);
+        scrollRt.anchoredPosition = new Vector2(0f, 10f);
+        scrollRt.sizeDelta = new Vector2(RowWidth + 40f, 700f);
+        Image listBg = scrollRt.GetComponent<Image>();
+        listBg.sprite = sPanel;
+        listBg.type = Image.Type.Sliced;
+        listBg.color = new Color(0.09f, 0.11f, 0.15f);
+
+        RectTransform viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
+        viewport.SetParent(scrollRt, false);
+        viewport.anchorMin = Vector2.zero;
+        viewport.anchorMax = Vector2.one;
+        viewport.offsetMin = new Vector2(20f, 12f);
+        viewport.offsetMax = new Vector2(-20f, -12f);
+
+        RectTransform content = new GameObject("Rows", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter)).GetComponent<RectTransform>();
+        content.SetParent(viewport, false);
+        content.anchorMin = new Vector2(0f, 1f);
+        content.anchorMax = Vector2.one;
+        content.pivot = new Vector2(0.5f, 1f);
+        content.sizeDelta = Vector2.zero;
+        VerticalLayoutGroup layout = content.GetComponent<VerticalLayoutGroup>();
+        layout.spacing = 8f;
+        layout.childAlignment = TextAnchor.UpperCenter;
+        layout.childControlWidth = layout.childControlHeight = false;
+        layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+        content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        var values = new List<TMP_Text>();
+        for (int i = 0; i < Progress.StatNames.Length; i++)
+        {
+            RectTransform row = new GameObject(Progress.StatNames[i], typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+            row.SetParent(content, false);
+            row.sizeDelta = new Vector2(RowWidth, 72f);
+            Image bg = row.GetComponent<Image>();
+            bg.sprite = sPanel;
+            bg.type = Image.Type.Sliced;
+            bg.color = i % 2 == 0 ? new Color(0.19f, 0.23f, 0.31f) : new Color(0.16f, 0.19f, 0.26f);
+
+            TMP_Text name = MakeText(row, "Name", Progress.StatNames[i].ToUpper(), 34, new Color(0.78f, 0.81f, 0.87f), new Vector2(-170f, 0f), new Vector2(560f, 70f));
+            name.alignment = TextAlignmentOptions.Left;
+            TMP_Text value = MakeText(row, "Value", "-", 36, Color.white, new Vector2(270f, 0f), new Vector2(340f, 70f));
+            value.alignment = TextAlignmentOptions.Right;
+            name.raycastTarget = value.raycastTarget = false;
+            values.Add(value);
+        }
+        menu.statValues = values.ToArray();
+
+        ScrollRect scroll = scrollRt.GetComponent<ScrollRect>();
+        scroll.content = content;
+        scroll.viewport = viewport;
+        scroll.horizontal = false;
+        scroll.movementType = ScrollRect.MovementType.Elastic;
+        scroll.scrollSensitivity = 40f;
+        menu.statsScroll = scroll;
+
+        Button back = SmallButton(box, "Back", "BACK", Neutral, new Vector2(0f, -415f));
+        UnityEventTools.AddPersistentListener(back.onClick, menu.CloseStats);
+
+        menu.statsPanel = panel.gameObject;
+        panel.gameObject.SetActive(false);
     }
 
     // ==================================================================== shop

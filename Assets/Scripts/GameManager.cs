@@ -3,6 +3,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 // Runs a match. Every mode uses the same rule: a side that lets in
 // `limit` goals is out, and the last side left wins.
@@ -12,7 +13,28 @@ using UnityEngine.SceneManagement;
 //   4 Players - square arena, everyone has `lives`
 public class GameManager : MonoBehaviour
 {
-    public enum Mode { OnePlayer, TwoPlayers, TwoVsTwo, FourPlayers }
+    public enum Mode { OnePlayer, TwoPlayers, TwoVsTwo, FourPlayers, Tournament }
+
+    // One CPU opponent in the tournament ladder (edit them on the GameManager)
+    [System.Serializable]
+    public class CpuRival
+    {
+        public string name = "RIVAL";
+        public Color color = Color.white;
+        [Tooltip("How fast the paddle moves")]
+        public float speed = 5f;
+        [Tooltip("Seconds between decisions (lower = sharper)")]
+        public float reaction = 0.2f;
+        [Tooltip("Aim error (above about 1.2 it can miss)")]
+        public float error = 1f;
+        [Tooltip("0 = plays it straight, 0.8 = always goes for steep edge shots")]
+        [Range(0f, 0.8f)] public float edgeAim;
+        [Tooltip("How much faster the ball gets per hit (normal is 0.4)")]
+        public float ballSpeedUp = 0.4f;
+    }
+
+    // Which tournament round is being played (0 = first). Set by the main menu.
+    public static int TournamentRound;
 
     public static GameManager Instance { get; private set; }
 
@@ -46,6 +68,16 @@ public class GameManager : MonoBehaviour
     [Tooltip("Aim error per shot. Above about 1.2 the CPU sometimes misses completely")]
     public float[] cpuError = { 1.7f, 1.3f, 0.6f };
 
+    [Header("Tournament")]
+    [Tooltip("The CPU rivals, in order. Beat them all in a row to become champion")]
+    public CpuRival[] rivals;
+    [Tooltip("Points to win each tournament match")]
+    public int tournamentPoints = 5;
+    [Tooltip("Coins for winning each round (the last one is for winning the tournament)")]
+    public int[] tournamentCoins = { 40, 60, 80, 120, 300 };
+    [Tooltip("Label of the game-over PLAY AGAIN button (says NEXT ROUND in the tournament)")]
+    public TMP_Text playAgainLabel;
+
     [Header("Coins earned per match")]
     [Tooltip("Beating the CPU on Easy, Normal, Hard")]
     public int[] winCoins = { 25, 50, 100 };
@@ -69,6 +101,33 @@ public class GameManager : MonoBehaviour
     [Tooltip("Counts up the coins won, on the game-over screen")]
     public CoinCounter rewardCoins;
 
+    [Header("Best scores (beating the CPU)")]
+    [Tooltip("Match clock on the HUD, 1 Player only")]
+    public TMP_Text timerLabel;
+    [Tooltip("Pops up after a win that makes the board, to ask for the player's name")]
+    public GameObject bestTimePanel;
+    public TMP_Text bestTimeText;
+    public TMP_InputField nameInput;
+
+    [Header("Game feel")]
+    [Tooltip("Full-screen flash when a goal is scored")]
+    public Image goalFlash;
+    [Tooltip("Seconds the action freezes on a top-speed hit / on a goal")]
+    public float hitStopSmash = 0.04f;
+    public float hitStopGoal = 0.08f;
+    [Tooltip("Camera shake strength (world units) on a top-speed hit / on a goal")]
+    public float shakeSmash = 0.12f;
+    public float shakeGoal = 0.3f;
+
+    [Header("Serve")]
+    [Tooltip("3, 2, 1, GO! before the first serve of a match")]
+    public TMP_Text countdownLabel;
+    [Tooltip("Shows where the next serve is going")]
+    public SpriteRenderer serveArrow;
+
+    [Header("Music")]
+    public AudioSource music;
+
     [Header("Audio")]
     public AudioSource sfx;
     public AudioClip clickSound;
@@ -84,15 +143,38 @@ public class GameManager : MonoBehaviour
     Color playerOneColor;
     int rally, bestRally;
     bool reachedTopSpeed;
+    float matchTime;     // seconds played this match (pauses don't count)
+    float flash;         // goal flash strength, fades to 0
+    float countdownPop;  // countdown number "pop", fades to 0
+    const float HitStopScale = 0.05f;
+    int maxDeficit;              // furthest behind the CPU this match (for Comeback Kid)
+    bool nextRound;              // tournament: PLAY AGAIN moves on to the next rival
+    Color cpuColor;
+    float normalSpeedUp;
+
+    // Playing against the computer: 1 Player or a tournament match
+    bool VsCpu => mode == Mode.OnePlayer || mode == Mode.Tournament;
+    CpuRival Rival => rivals[Mathf.Clamp(TournamentRound, 0, rivals.Length - 1)];
+    bool LastRound => TournamentRound >= rivals.Length - 1;
 
     void Awake()
     {
         Instance = this;
         playerOneColor = singlesPaddles[0].color;
+        cpuColor = cpuPaddle.color;
+        normalSpeedUp = ball.speedUpPerHit;
     }
 
     // The mode was picked in the MainMenu scene (1 Player if Game is played directly)
-    void Start() => StartMode((int)MainMenu.SelectedMode);
+    void Start()
+    {
+        if (music != null)
+        {
+            music.volume = Settings.MusicVolume;
+            if (!music.isPlaying) music.Play();
+        }
+        StartMode((int)MainMenu.SelectedMode);
+    }
 
     // ================================================================ buttons
 
@@ -104,17 +186,36 @@ public class GameManager : MonoBehaviour
         versusArena.SetActive(!four);
         fourPlayerArena.SetActive(four);
         goals = four ? fourPlayerGoals : versusGoals;
-        limit = four ? lives : Settings.PointsToWin;
+        bool tournament = mode == Mode.Tournament && rivals != null && rivals.Length > 0;
+        if (mode == Mode.Tournament && !tournament) mode = Mode.OnePlayer; // no rivals set up
+        limit = four ? lives : tournament ? tournamentPoints : Settings.PointsToWin;
         cameraFit.view = four ? fourPlayerView : versusView;
 
-        cpuPaddle.isCpu = mode == Mode.OnePlayer;
-        int d = Settings.Difficulty;
-        cpuPaddle.cpuSpeed = cpuSpeed[d];
-        cpuPaddle.cpuReaction = cpuReaction[d];
-        cpuPaddle.cpuError = cpuError[d];
+        cpuPaddle.isCpu = VsCpu;
+        if (tournament)
+        {
+            // This round's rival: their own speed, accuracy, style and colour
+            CpuRival r = Rival;
+            cpuPaddle.cpuSpeed = r.speed;
+            cpuPaddle.cpuReaction = r.reaction;
+            cpuPaddle.cpuError = r.error;
+            cpuPaddle.cpuEdgeAim = r.edgeAim;
+            ball.speedUpPerHit = r.ballSpeedUp;
+            cpuPaddle.SetColor(r.color);
+        }
+        else
+        {
+            int d = Settings.Difficulty;
+            cpuPaddle.cpuSpeed = cpuSpeed[d];
+            cpuPaddle.cpuReaction = cpuReaction[d];
+            cpuPaddle.cpuError = cpuError[d];
+            cpuPaddle.cpuEdgeAim = 0f;
+            ball.speedUpPerHit = normalSpeedUp;
+            cpuPaddle.SetColor(cpuColor);
+        }
 
         // Your skin colours your paddle when you play the CPU
-        bool skinned = mode == Mode.OnePlayer && cosmetics != null;
+        bool skinned = VsCpu && cosmetics != null;
         singlesPaddles[0].SetColor(skinned ? cosmetics.CurrentSkin.paddleColor : playerOneColor);
 
         Restart();
@@ -145,13 +246,33 @@ public class GameManager : MonoBehaviour
         playing = true;
         bestRally = 0;
         reachedTopSpeed = false;
+        matchTime = 0f;
+        maxDeficit = 0;
+        if (timerLabel != null)
+        {
+            timerLabel.gameObject.SetActive(VsCpu);
+            timerLabel.text = Progress.FormatTime(0f);
+        }
+        ShowTouchHints();
         if (abilities != null)
         {
             abilities.Stop();
             if (Settings.Abilities) abilities.Begin(goals, mode == Mode.FourPlayers);
         }
         UpdateLabels();
-        Serve();
+        Serve(countdown: true);
+    }
+
+    // First match of each mode: show every human player where to drag
+    void ShowTouchHints()
+    {
+        string key = "hint_" + mode;
+        bool first = PlayerPrefs.GetInt(key, 0) == 0;
+        if (first) { PlayerPrefs.SetInt(key, 1); PlayerPrefs.Save(); }
+
+        foreach (Goal g in goals)
+            foreach (Paddle p in g.paddles)
+                if (p.gameObject.activeSelf) p.ShowHint(first, upright: VsCpu);
     }
 
     public void Pause()
@@ -162,11 +283,36 @@ public class GameManager : MonoBehaviour
         pausePanel.SetActive(true);
     }
 
-    // Android Back button (Escape on a keyboard): pause, resume, or leave the results
     void Update()
     {
+        // Match clock (Time.deltaTime is 0 while paused)
+        if (playing)
+        {
+            matchTime += Time.deltaTime;
+            if (timerLabel != null && VsCpu) timerLabel.text = Progress.FormatTime(matchTime);
+        }
+
+        // Goal flash fades out (real time, so it fades even during a hit-stop)
+        if (goalFlash != null && flash > 0f)
+        {
+            flash = Mathf.MoveTowards(flash, 0f, Time.unscaledDeltaTime * 3f);
+            goalFlash.color = new Color(goalFlash.color.r, goalFlash.color.g, goalFlash.color.b, flash * 0.35f);
+            goalFlash.enabled = flash > 0f;
+        }
+
+        // Countdown numbers pop in, serve arrow pulses
+        if (countdownLabel != null && countdownLabel.gameObject.activeSelf)
+        {
+            countdownPop = Mathf.MoveTowards(countdownPop, 0f, Time.deltaTime * 2.5f);
+            countdownLabel.transform.localScale = Vector3.one * (1f + 0.6f * countdownPop * countdownPop);
+        }
+        if (serveArrow != null && serveArrow.gameObject.activeSelf)
+            serveArrow.transform.localScale = Vector3.one * (1f + 0.12f * Mathf.Sin(Time.time * 10f));
+
+        // Android Back button (Escape on a keyboard): close the top window, pause or resume
         if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
-        if (pausePanel.activeSelf) Resume();
+        if (bestTimePanel != null && bestTimePanel.activeSelf) SkipBestTime();
+        else if (pausePanel.activeSelf) Resume();
         else if (gameOverPanel.activeSelf) ShowMenu();
         else Pause();
     }
@@ -187,6 +333,13 @@ public class GameManager : MonoBehaviour
     public void RestartButton()
     {
         Play(clickSound);
+        if (mode == Mode.Tournament)
+        {
+            // Next rival after a win, or back to round 1 after a loss / winning it all
+            TournamentRound = nextRound ? TournamentRound + 1 : 0;
+            StartMode((int)Mode.Tournament);
+            return;
+        }
         Restart();
     }
 
@@ -198,12 +351,33 @@ public class GameManager : MonoBehaviour
 
     // ================================================================ scoring
 
-    public void OnPaddleHit(bool atTopSpeed)
+    public void OnPaddleHit(Paddle paddle, bool atTopSpeed)
     {
         if (!playing) return;
         rally++;
         bestRally = Mathf.Max(bestRally, rally);
-        if (atTopSpeed) reachedTopSpeed = true;
+        if (paddle != null && !paddle.isCpu) Settings.Vibrate(Settings.Haptic.Light);
+        if (atTopSpeed)
+        {
+            // A smash at top speed: a tiny freeze and shake
+            reachedTopSpeed = true;
+            CameraFit.Shake(shakeSmash);
+            HitStop(hitStopSmash);
+        }
+    }
+
+    // Freezes the action for a moment (real-time), so big hits land with weight
+    void HitStop(float seconds)
+    {
+        if (seconds <= 0f || Time.timeScale != 1f) return; // paused or already frozen
+        StartCoroutine(HitStopRoutine(seconds));
+    }
+
+    IEnumerator HitStopRoutine(float seconds)
+    {
+        Time.timeScale = HitStopScale;
+        yield return new WaitForSecondsRealtime(seconds);
+        if (Time.timeScale == HitStopScale) Time.timeScale = 1f; // unless the game was paused meanwhile
     }
 
     public void OnGoal(Goal goal)
@@ -212,7 +386,11 @@ public class GameManager : MonoBehaviour
 
         goal.conceded++;
         Play(goalSound);
-        Settings.Vibrate();
+        Settings.Vibrate(Settings.Haptic.Strong);
+        CameraFit.Shake(shakeGoal);
+        HitStop(hitStopGoal);
+        flash = 1f;
+        if (goalFlash != null) goalFlash.enabled = true;
 
         if (goal.conceded >= limit)
         {
@@ -223,6 +401,7 @@ public class GameManager : MonoBehaviour
         }
 
         UpdateLabels();
+        if (VsCpu) maxDeficit = Mathf.Max(maxDeficit, versusGoals[0].conceded - versusGoals[1].conceded);
 
         Goal winner = null;
         int alive = 0;
@@ -242,9 +421,12 @@ public class GameManager : MonoBehaviour
 
             // 2 sides: show points scored (= goals the other side let in).
             // 4 sides: show lives left.
-            g.label.text = goals.Length == 2
+            string text = goals.Length == 2
                 ? goals[1 - i].conceded.ToString()
                 : Mathf.Max(0, limit - g.conceded).ToString();
+            if (g.label.text == text) continue;
+            g.label.text = text;
+            g.PopLabel(); // the number that changed bounces
         }
     }
 
@@ -256,26 +438,91 @@ public class GameManager : MonoBehaviour
         ball.ResetBall();
         Play(winSound);
 
-        if (mode == Mode.OnePlayer)
-            winnerText.text = winner == versusGoals[0] ? "YOU WIN!" : "CPU WINS";
+        bool cpuWin = VsCpu && winner == versusGoals[0];   // the human beat the computer
+        nextRound = false;
+        string again = "PLAY AGAIN";
+        if (mode == Mode.Tournament)
+        {
+            if (cpuWin && !LastRound) { winnerText.text = "ROUND " + (TournamentRound + 1) + " WON!"; again = "NEXT ROUND"; nextRound = true; }
+            else if (cpuWin) winnerText.text = "CHAMPION!";
+            else { winnerText.text = "KNOCKED OUT!"; again = "TRY AGAIN"; }
+            if (!nextRound) Progress.RecordTournament(cpuWin ? rivals.Length : TournamentRound, cpuWin);
+        }
+        else if (mode == Mode.OnePlayer)
+            winnerText.text = cpuWin ? "YOU WIN!" : "CPU WINS";
         else
             winnerText.text = winner.sideName + " WINS!";
         winnerText.color = winner.color;
+        if (playAgainLabel != null) playAgainLabel.text = again;
         int coinsBefore = Progress.Coins;
         rewardText.text = GiveRewards(winner);
 
         gameOverPanel.SetActive(true);
         if (rewardCoins != null) rewardCoins.CountFrom(coinsBefore);
+
+        // A good enough win against the CPU goes on the Best Scores board
+        bool soloWin = mode == Mode.OnePlayer && winner == versusGoals[0];
+        if (soloWin && bestTimePanel != null &&
+            Progress.IsBestScore(Settings.Difficulty, Settings.PointsToWin, CpuPoints, matchTime))
+            AskForName();
+    }
+
+    // ================================================================ best scores
+
+    // Goals the CPU scored against the player this match
+    int CpuPoints => versusGoals[0].conceded;
+
+    string ScoreLine => Settings.PointsToWin + " - " + CpuPoints + "   " + Progress.FormatTime(matchTime);
+
+    void AskForName()
+    {
+        bestTimeText.text = "NEW BEST SCORE!\n<color=#FFFFFF>" + ScoreLine + "</color>\n"
+                          + "<size=40%><color=#AEB6C4>" + Settings.DifficultyNames[Settings.Difficulty]
+                          + "  ·  FIRST TO " + Settings.PointsToWin + "</color>";
+        nameInput.characterLimit = Progress.MaxNameLength;
+        nameInput.text = Progress.PlayerName;
+        bestTimePanel.SetActive(true);
+    }
+
+    // SAVE button: puts the name, score and time on the board
+    public void SaveBestTime()
+    {
+        Play(clickSound);
+        Progress.PlayerName = nameInput.text;
+        int place = Progress.AddBestScore(Settings.Difficulty, Settings.PointsToWin, nameInput.text, CpuPoints, matchTime);
+        bestTimePanel.SetActive(false);
+        if (place > 0)
+        {
+            string line = "BEST SCORE #" + place + "  ·  " + ScoreLine;
+            rewardText.text = rewardText.text == "" ? line : line + "\n" + rewardText.text;
+        }
+    }
+
+    // SKIP button: nothing is saved
+    public void SkipBestTime()
+    {
+        Play(clickSound);
+        bestTimePanel.SetActive(false);
     }
 
     // Coins + achievements at the end of a match. Returns the text to show.
     string GiveRewards(Goal winner)
     {
-        bool solo = mode == Mode.OnePlayer;
-        bool soloWin = solo && winner == versusGoals[0];
-        int coins = solo ? (soloWin ? winCoins[Settings.Difficulty] : loseCoins) : multiplayerCoins;
+        bool cpuWin = VsCpu && winner == versusGoals[0];
+        bool onHard = mode == Mode.OnePlayer && Settings.Difficulty == 2;
+        int cpuGoals = versusGoals[0].conceded, myGoals = versusGoals[1].conceded;
+
+        int coins;
+        if (mode == Mode.Tournament) coins = cpuWin ? tournamentCoins[Mathf.Min(TournamentRound, tournamentCoins.Length - 1)] : loseCoins;
+        else if (mode == Mode.OnePlayer) coins = cpuWin ? winCoins[Settings.Difficulty] : loseCoins;
+        else coins = multiplayerCoins;
         Progress.AddCoins(coins);
         Progress.RecordMatch();
+
+        // Lifetime stats (Stats screen)
+        if (VsCpu) Progress.RecordCpuMatch(cpuWin, mode == Mode.OnePlayer ? Settings.Difficulty : -1, matchTime, myGoals, cpuGoals);
+        else Progress.RecordMultiplayerMatch();
+        Progress.RecordRally(bestRally);
 
         var unlocked = new System.Collections.Generic.List<string>();
         void Check(bool earned, string id)
@@ -284,9 +531,9 @@ public class GameManager : MonoBehaviour
                 unlocked.Add(Achievements.Get(id).title.ToUpper());
         }
 
-        Check(soloWin, "first_win");
-        Check(soloWin && Settings.Difficulty == 2, "hard_win");
-        Check(soloWin && versusGoals[0].conceded == 0, "flawless");
+        Check(cpuWin, "first_win");
+        Check(cpuWin && onHard, "hard_win");
+        Check(cpuWin && cpuGoals == 0, "flawless");
         Check(bestRally >= 10, "rally_10");
         Check(bestRally >= 25, "rally_25");
         Check(reachedTopSpeed, "max_speed");
@@ -294,6 +541,20 @@ public class GameManager : MonoBehaviour
         Check(mode == Mode.FourPlayers, "party");
         Check(Progress.MatchesPlayed >= 25, "veteran");
         Check(Progress.TotalEarned >= 1000, "rich");
+        Check(Progress.CpuWins >= 25, "wins_25");
+        Check(Progress.CpuWins >= 100, "wins_100");
+        Check(Progress.CpuWinsOn(2) >= 10, "hard_10");
+        Check(cpuWin && onHard && cpuGoals == 0, "flawless_hard");
+        Check(cpuWin && matchTime < 60f, "speed_60");
+        Check(cpuWin && onHard && matchTime < 120f, "speed_hard");
+        Check(cpuWin && maxDeficit >= 2, "comeback");
+        Check(cpuWin && mode == Mode.OnePlayer && limit >= 11, "long_game");
+        Check(bestRally >= 50, "rally_50");
+        Check(Progress.PowerUps >= 25, "powerups_25");
+        Check(mode == Mode.FourPlayers && winner.conceded == 0, "clean_sweep");
+        Check(Progress.MatchesPlayed >= 100, "matches_100");
+        Check(Progress.TotalEarned >= 5000, "tycoon");
+        Check(mode == Mode.Tournament && cpuWin && LastRound, "champion");
 
         // A small faded header, then one achievement per line
         if (unlocked.Count == 0) return "";
@@ -303,34 +564,70 @@ public class GameManager : MonoBehaviour
 
     // ================================================================ serving
 
-    void Serve()
+    // countdown: "3, 2, 1, GO!" first (the start of a match)
+    void Serve(bool countdown = false)
     {
         StopServe();
-        serveRoutine = StartCoroutine(ServeAfterDelay());
+        serveRoutine = StartCoroutine(ServeAfterDelay(countdown));
     }
 
     void StopServe()
     {
         if (serveRoutine != null) StopCoroutine(serveRoutine);
         serveRoutine = null;
+        if (serveArrow != null) serveArrow.gameObject.SetActive(false);
+        if (countdownLabel != null) countdownLabel.gameObject.SetActive(false);
     }
 
-    IEnumerator ServeAfterDelay()
+    IEnumerator ServeAfterDelay(bool countdown)
     {
         ball.ResetBall();
         rally = 0;
-        yield return new WaitForSeconds(serveDelay);
 
         // Serve towards a random side that is still in, slightly angled
         Goal target;
         do target = goals[Random.Range(0, goals.Length)];
         while (target.conceded >= limit);
-
         Vector2 dir = target.transform.position - ball.transform.position;
         dir = Quaternion.Euler(0f, 0f, Random.Range(-25f, 25f)) * dir;
+
+        if (countdown && countdownLabel != null)
+        {
+            if (mode == Mode.Tournament)
+            {
+                ShowCountdown("<size=30%>ROUND " + (TournamentRound + 1) + " OF " + rivals.Length + "\n</size><size=50%>VS " + Rival.name + "</size>");
+                yield return new WaitForSeconds(1.8f);
+            }
+            for (int n = 3; n >= 1; n--)
+            {
+                ShowCountdown(n.ToString());
+                yield return new WaitForSeconds(0.6f);
+            }
+            ShowCountdown("GO!");
+        }
+
+        // The arrow shows where the ball is about to go
+        if (serveArrow != null)
+        {
+            serveArrow.transform.position = (Vector2)ball.transform.position + dir.normalized * 0.9f;
+            serveArrow.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+            serveArrow.gameObject.SetActive(true);
+        }
+        yield return new WaitForSeconds(serveDelay);
+
+        if (serveArrow != null) serveArrow.gameObject.SetActive(false);
+        if (countdownLabel != null) countdownLabel.gameObject.SetActive(false);
         ball.Serve(dir);
         Play(serveSound);
         serveRoutine = null;
+    }
+
+    void ShowCountdown(string text)
+    {
+        countdownLabel.text = text;
+        countdownLabel.gameObject.SetActive(true);
+        countdownPop = 1f;
+        Play(clickSound);
     }
 
     // ================================================================ helpers
@@ -346,6 +643,7 @@ public class GameManager : MonoBehaviour
         hudPanel.SetActive(panel == hudPanel);
         pausePanel.SetActive(false);
         gameOverPanel.SetActive(false);
+        if (bestTimePanel != null) bestTimePanel.SetActive(false);
     }
 
     void Play(AudioClip clip)

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using TMPro;
 
 // One paddle. Works on any side of the arena: it slides along its own X axis
 // (transform.right) and hits the ball out along its Y axis (transform.up).
@@ -33,6 +34,20 @@ public class Paddle : MonoBehaviour
     public float cpuReaction = 0.15f;
     [Tooltip("How far off the CPU aims, as a fraction of the paddle half length. Above about 1.2 it can miss.")]
     public float cpuError = 0.5f;
+    [Tooltip("0 = hits with the middle of the paddle. Up to 0.8 = hits with the edges for steep, tricky angles")]
+    [Range(0f, 0.8f)] public float cpuEdgeAim = 0f;
+
+    [Header("Colour-blind marker")]
+    [Tooltip("Shape on the paddle (circle, star, square, diamond) so teams differ by more than colour")]
+    public SpriteRenderer marker;
+
+    [Header("Touch hint (first match of each mode)")]
+    [Tooltip("Child object: the drag zone and the DRAG label")]
+    public GameObject touchHint;
+    public SpriteRenderer hintZone;
+    public TMP_Text hintText;
+    [Tooltip("Seconds the hint stays up if the player doesn't touch the paddle")]
+    public float hintSeconds = 6f;
 
     [Header("Power-up effects")]
     [Tooltip("Top speed while slowed by the Heavy Paddle power-up")]
@@ -62,15 +77,18 @@ public class Paddle : MonoBehaviour
 
     // Power-up effects: size multiplier and seconds left on each effect
     float size = 1f, sizeTimer, frozenTimer, reversedTimer, heavyTimer;
+    float hintTimer;
+    Vector3 markerScale = Vector3.one;
 
     void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
         home = transform.position;
         baseScale = transform.localScale;
+        if (marker != null) markerScale = marker.transform.localScale;
         BoxCollider2D box = GetComponent<BoxCollider2D>();
         baseHalf = box.size.x * 0.5f * transform.lossyScale.x;
-        ball = FindFirstObjectByType<Ball>();
+        ball = FindAnyObjectByType<Ball>();
         cam = Camera.main;
         ApplyColor();
     }
@@ -90,6 +108,37 @@ public class Paddle : MonoBehaviour
     }
 
     public void Flash() => flash = 1f;
+
+    // Shows this player's drag zone. upright: text reads normally (1 Player);
+    // otherwise it faces this paddle's player across the table.
+    public void ShowHint(bool show, bool upright)
+    {
+        if (touchHint == null) return;
+        bool on = show && !isCpu;
+        touchHint.SetActive(on);
+        if (!on) return;
+        hintTimer = hintSeconds;
+
+        // Cover the whole lane a finger can grab (see TryGrab), in local units
+        Vector3 s = transform.lossyScale;
+        if (hintZone != null)
+        {
+            hintZone.size = new Vector2((range + baseHalf) * 2f / s.x, (grabBehind + grabFront) / s.y);
+            hintZone.transform.localPosition = new Vector3(0f, (grabFront - grabBehind) * 0.5f / s.y, 0f);
+            hintZone.color = WithAlpha(color, 0.25f);
+        }
+        if (hintText != null)
+        {
+            hintText.transform.localPosition = new Vector3(0f, 0.75f / s.y, 0f);
+            hintText.transform.rotation = upright ? Quaternion.identity : transform.rotation;
+        }
+    }
+
+    void HideHint()
+    {
+        hintTimer = 0f;
+        if (touchHint != null && touchHint.activeSelf) touchHint.SetActive(false);
+    }
 
     public void SetColor(Color c)
     {
@@ -121,6 +170,8 @@ public class Paddle : MonoBehaviour
     {
         if (baseScale == Vector3.zero) return; // not awake yet
         transform.localScale = new Vector3(baseScale.x * size, baseScale.y, baseScale.z);
+        // Keep the marker's shape when the paddle stretches (Big / Tiny Paddle)
+        if (marker != null) marker.transform.localScale = new Vector3(markerScale.x / size, markerScale.y, 1f);
     }
 
     void TickEffects(float dt)
@@ -144,6 +195,13 @@ public class Paddle : MonoBehaviour
         TickEffects(Time.deltaTime);
         if (isCpu) ThinkCpu();
         else ReadTouch();
+
+        if (hintTimer > 0f)
+        {
+            hintTimer -= Time.deltaTime;
+            if (hintTimer <= 0f) HideHint();
+            else if (hintZone != null) hintZone.color = WithAlpha(color, 0.18f + 0.12f * Mathf.Sin(Time.time * 5f));
+        }
 
         flash = Mathf.MoveTowards(flash, 0f, Time.deltaTime * 5f);
         if (glow != null) glow.color = WithAlpha(color, (0.45f + 0.55f * flash) * GlowStrength);
@@ -239,6 +297,7 @@ public class Paddle : MonoBehaviour
 
         finger = id;
         claimedFingers.Add(id);
+        HideHint(); // they've got it
     }
 
     void ReleaseFinger()
@@ -272,6 +331,8 @@ public class Paddle : MonoBehaviour
         {
             approaching = true;
             aimOffset = Random.Range(-1f, 1f) * cpuError * baseHalf;
+            // Tricky players hit with an edge of the paddle, sending the ball off at a steep angle
+            if (cpuEdgeAim > 0f) aimOffset += (Random.value < 0.5f ? -1f : 1f) * cpuEdgeAim * baseHalf;
         }
 
         // Where will the ball cross our line?

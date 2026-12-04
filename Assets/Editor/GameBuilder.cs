@@ -61,7 +61,7 @@ public static partial class GameBuilder
 
     // Sprites
     static Sprite sPaddle, sPaddleGlow, sBall, sGlow, sWall, sDash, sRing, sGoalGlow, sSpark, sBackground,
-                  sButton, sPanel, sPanelOutline, sPause, sPowerUp, sCoin;
+                  sButton, sPanel, sPanelOutline, sPause, sPowerUp, sCoin, sArrow;
 
     [MenuItem("Tools/Paddle Clash/Build Game")]
     public static void Build()
@@ -107,6 +107,21 @@ public static partial class GameBuilder
         gm.serveSound = Sound("serve");
         gm.goalSound = Sound("goal");
         gm.winSound = Sound("win");
+        gm.music = MusicPlayer(gm.transform, "game_music");
+        gm.rivals = new[]
+        {
+            Rival("ROOKIE REX", new Color(0.55f, 0.78f, 0.35f), 3.8f, 0.32f, 1.5f, 0f, 0.35f),   // slow, forgiving
+            Rival("STEADY SAM", new Color(0.35f, 0.7f, 0.95f), 5.5f, 0.2f, 1.2f, 0f, 0.4f),      // solid all-rounder
+            Rival("SPIN QUEEN", new Color(0.78f, 0.45f, 0.95f), 6f, 0.18f, 0.9f, 0.6f, 0.4f),    // steep edge shots
+            Rival("BLITZ", new Color(0.98f, 0.55f, 0.18f), 7.5f, 0.12f, 1f, 0.2f, 0.65f),        // fast, rallies speed up quickly
+            Rival("THE WALL", new Color(0.93f, 0.3f, 0.35f), 8.5f, 0.08f, 0.5f, 0.35f, 0.5f),    // the final boss
+        };
+
+        // Arrow that shows where the next serve goes
+        SpriteRenderer arrow = MakeSprite("Serve Arrow", null, sArrow, new Color(1f, 1f, 1f, 0.9f), OrderBall - 1);
+        arrow.transform.localScale = Vector3.one * 0.7f;
+        arrow.gameObject.SetActive(false);
+        gm.serveArrow = arrow;
 
         // Abilities mode: drops the power-up prefabs on the table
         Abilities abilities = new GameObject("Abilities (power-ups)").AddComponent<Abilities>();
@@ -282,6 +297,12 @@ public static partial class GameBuilder
     {
         Transform canvas = BuildCanvas();
 
+        // ---- Goal flash: full screen, behind every window, off until a goal
+        Image goalFlash = Panel("Goal Flash", canvas, new Color(1f, 1f, 1f, 0f)).GetComponent<Image>();
+        goalFlash.raycastTarget = false;
+        goalFlash.enabled = false;
+        gm.goalFlash = goalFlash;
+
         // ---- In-game HUD (pause button)
         RectTransform hud = Panel("HUD", canvas, Color.clear);
         hud.GetComponent<Image>().raycastTarget = false;
@@ -303,6 +324,19 @@ public static partial class GameBuilder
             gm.abilities.messageLabel = MakeText(hud, "Power-up Message", "", 54, Color.white, new Vector2(0f, 250f), new Vector2(1400f, 80f));
             gm.abilities.messageLabel.raycastTarget = false;
         }
+
+        // Serve countdown: 3, 2, 1, GO! in the middle of the screen
+        gm.countdownLabel = MakeText(hud, "Countdown", "3", 200, Color.white, new Vector2(0f, 40f), new Vector2(700f, 280f));
+        gm.countdownLabel.raycastTarget = false;
+        gm.countdownLabel.gameObject.SetActive(false);
+
+        // Match clock, top left (1 Player only: wins go on the Best Scores board)
+        gm.timerLabel = MakeText(hud, "Match Timer", "00:00.0", 50, Color.white, Vector2.zero, new Vector2(320f, 80f));
+        RectTransform tr = gm.timerLabel.rectTransform;
+        tr.anchorMin = tr.anchorMax = tr.pivot = new Vector2(0f, 1f);
+        tr.anchoredPosition = new Vector2(40f, -45f);
+        gm.timerLabel.alignment = TextAlignmentOptions.Left;
+        gm.timerLabel.raycastTarget = false;
 
         // ---- Pause
         RectTransform pausePanel = Panel("Pause", canvas, Dim);
@@ -331,13 +365,29 @@ public static partial class GameBuilder
         Button again = MakeButton(oBox, "Play Again", "PLAY AGAIN", Green, new Vector2(-205f, -270f), new Vector2(380f, 120f));
         Button toMenu = MakeButton(oBox, "Menu", "MENU", Pink, new Vector2(205f, -270f), new Vector2(380f, 120f));
         again.GetComponentInChildren<TMP_Text>().fontSize = 52;
+        gm.playAgainLabel = again.GetComponentInChildren<TMP_Text>();
         toMenu.GetComponentInChildren<TMP_Text>().fontSize = 52;
         UnityEventTools.AddPersistentListener(again.onClick, gm.RestartButton);
         UnityEventTools.AddPersistentListener(toMenu.onClick, gm.ShowMenu);
 
+        // ---- New best score: asks for a name, on top of the game-over window
+        RectTransform best = Panel("New Best Time", canvas, Dim);
+        gm.bestTimePanel = best.gameObject;
+        RectTransform bBox = Box(best, new Vector2(900f, 640f), Gold);
+        gm.bestTimeText = MakeText(bBox, "Time", "NEW BEST SCORE!", 64, Gold, new Vector2(0f, 175f), new Vector2(840f, 240f));
+        gm.bestTimeText.lineSpacing = -8f;
+        gm.nameInput = NameField(bBox, new Vector2(0f, -45f), new Vector2(680f, 110f));
+        Button save = MakeButton(bBox, "Save", "SAVE", Green, new Vector2(-190f, -220f), new Vector2(340f, 110f));
+        Button skip = MakeButton(bBox, "Skip", "SKIP", Neutral, new Vector2(190f, -220f), new Vector2(340f, 110f));
+        save.GetComponentInChildren<TMP_Text>().fontSize = 50;
+        skip.GetComponentInChildren<TMP_Text>().fontSize = 50;
+        UnityEventTools.AddPersistentListener(save.onClick, gm.SaveBestTime);
+        UnityEventTools.AddPersistentListener(skip.onClick, gm.SkipBestTime);
+
         hud.gameObject.SetActive(false);
         pausePanel.gameObject.SetActive(false);
         over.gameObject.SetActive(false);
+        best.gameObject.SetActive(false);
     }
 
     static Transform BuildCanvas()
@@ -361,24 +411,28 @@ public static partial class GameBuilder
         UnityEventTools.AddIntPersistentListener(b.onClick, menu.PlayMode, mode);
     }
 
-    static SettingsPanel BuildSettingsPanel(Transform canvas, AudioClip click, AudioSource sfx)
+    static SettingsPanel BuildSettingsPanel(Transform canvas, AudioClip click, AudioSource sfx, AudioSource music)
     {
         RectTransform panel = Panel("Settings", canvas, Dim);
         SettingsPanel s = panel.gameObject.AddComponent<SettingsPanel>();
         s.sfx = sfx;
+        s.music = music;
         s.clickSound = click;
 
-        RectTransform box = Box(panel, new Vector2(1000f, 900f), SkyBlue);
-        MakeText(box, "Header", "SETTINGS", 90, SkyBlue, new Vector2(0f, 340f), new Vector2(900f, 120f));
+        RectTransform box = Box(panel, new Vector2(1000f, 1000f), SkyBlue);
+        MakeText(box, "Header", "SETTINGS", 90, SkyBlue, new Vector2(0f, 400f), new Vector2(900f, 120f));
 
-        Vector2 size = new Vector2(820f, 110f);
-        Button sound = MakeButton(box, "Sound", "SOUND", Blue, new Vector2(0f, 190f), size);
-        Button cpu = MakeButton(box, "CPU Difficulty", "CPU", Pink, new Vector2(0f, 60f), size);
-        Button points = MakeButton(box, "Points To Win", "POINTS", Green, new Vector2(0f, -70f), size);
-        Button vibration = MakeButton(box, "Vibration", "VIBRATION", Orange, new Vector2(0f, -200f), size);
-        Button back = SmallButton(box, "Back", "BACK", Neutral, new Vector2(0f, -345f));
+        Vector2 size = new Vector2(820f, 105f);
+        Button sound = MakeButton(box, "Sound", "SOUND", Blue, new Vector2(0f, 262f), size);
+        Button musicRow = MakeButton(box, "Music", "MUSIC", SkyBlue, new Vector2(0f, 137f), size);
+        Button cpu = MakeButton(box, "CPU Difficulty", "CPU", Pink, new Vector2(0f, 12f), size);
+        Button points = MakeButton(box, "Points To Win", "POINTS", Green, new Vector2(0f, -113f), size);
+        Button vibration = MakeButton(box, "Vibration", "VIBRATION", Orange, new Vector2(0f, -238f), size);
+        Button back = SmallButton(box, "Back", "BACK", Neutral, new Vector2(0f, -395f));
 
         s.soundLabel = RowLabel(sound);
+        s.musicLabel = RowLabel(musicRow);
+        UnityEventTools.AddPersistentListener(musicRow.onClick, s.CycleMusic);
         s.difficultyLabel = RowLabel(cpu);
         s.pointsLabel = RowLabel(points);
         s.vibrationLabel = RowLabel(vibration);
@@ -455,6 +509,56 @@ public static partial class GameBuilder
             counter.change = change;
         }
         return counter;
+    }
+
+    // A text box for the player's name. Tapping it opens the phone's keyboard.
+    static TMP_InputField NameField(Transform parent, Vector2 pos, Vector2 size)
+    {
+        RectTransform rt = new GameObject("Name Input", typeof(RectTransform), typeof(Image), typeof(TMP_InputField)).GetComponent<RectTransform>();
+        rt.SetParent(parent, false);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+        Image bg = rt.GetComponent<Image>();
+        bg.sprite = sPanel;
+        bg.type = Image.Type.Sliced;
+        bg.color = WallColor;
+
+        RectTransform area = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
+        area.SetParent(rt, false);
+        area.anchorMin = Vector2.zero;
+        area.anchorMax = Vector2.one;
+        area.offsetMin = new Vector2(28f, 8f);
+        area.offsetMax = new Vector2(-28f, -8f);
+
+        TMP_Text placeholder = MakeText(area, "Placeholder", "YOUR NAME", 50, WithAlpha(DarkText, 0.4f), Vector2.zero, Vector2.zero);
+        TMP_Text text = MakeText(area, "Text", "", 50, DarkText, Vector2.zero, Vector2.zero);
+        foreach (TMP_Text t in new[] { placeholder, text })
+        {
+            t.rectTransform.anchorMin = Vector2.zero;
+            t.rectTransform.anchorMax = Vector2.one;
+            t.rectTransform.offsetMin = t.rectTransform.offsetMax = Vector2.zero;
+            t.raycastTarget = false;
+        }
+
+        TMP_InputField field = rt.GetComponent<TMP_InputField>();
+        field.targetGraphic = bg;
+        field.textViewport = area;
+        field.textComponent = text;
+        field.placeholder = placeholder;
+        field.fontAsset = font;
+        field.pointSize = 50;
+        field.characterLimit = Progress.MaxNameLength;
+        field.lineType = TMP_InputField.LineType.SingleLine;
+        return field;
+    }
+
+    static GameManager.CpuRival Rival(string name, Color color, float speed, float reaction, float error, float edgeAim, float ballSpeedUp)
+    {
+        return new GameManager.CpuRival
+        {
+            name = name, color = color, speed = speed, reaction = reaction,
+            error = error, edgeAim = edgeAim, ballSpeedUp = ballSpeedUp,
+        };
     }
 
     static TMP_Text RowLabel(Button b)
@@ -600,10 +704,37 @@ public static partial class GameBuilder
         body.drawMode = SpriteDrawMode.Sliced;
         body.size = new Vector2(length, thickness);
 
+        // Touch hint: the lane a finger can grab, plus a DRAG label. Shown on the
+        // first match of each mode; Paddle sizes and places it for its lane.
+        GameObject hint = new GameObject("Touch Hint");
+        hint.transform.SetParent(go.transform, false);
+        SpriteRenderer zone = MakeSprite("Drag Zone", hint.transform, sWall, WithAlpha(Blue, 0.25f), OrderDecor + 1);
+        zone.drawMode = SpriteDrawMode.Sliced;
+        zone.size = new Vector2(4f, 4f);
+        TextMeshPro drag = new GameObject("Drag Label").AddComponent<TextMeshPro>();
+        drag.transform.SetParent(hint.transform, false);
+        drag.rectTransform.sizeDelta = new Vector2(4f, 1f);
+        drag.font = font;
+        drag.text = "< DRAG >";
+        drag.fontSize = 4f;
+        drag.fontStyle = FontStyles.Bold;
+        drag.color = Color.white;
+        drag.alignment = TextAlignmentOptions.Center;
+        drag.textWrappingMode = TextWrappingModes.NoWrap;
+        drag.sortingOrder = OrderLabel + 1;
+        hint.SetActive(false);
+
+        SpriteRenderer marker = MakeSprite("Marker", go.transform, sBall, new Color(0.08f, 0.1f, 0.15f, 0.8f), OrderPaddle + 1);
+        marker.transform.localScale = Vector3.one * 0.62f;
+
         Paddle p = go.AddComponent<Paddle>();
         p.body = body;
         p.glow = glow;
         p.color = Blue;
+        p.marker = marker;
+        p.touchHint = hint;
+        p.hintZone = zone;
+        p.hintText = drag;
 
         return SavePrefab(go, "Paddle");
     }
@@ -611,10 +742,8 @@ public static partial class GameBuilder
     static GameObject BuildBallPrefab()
     {
         GameObject go = new GameObject("Ball");
-        SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
-        sr.sprite = sBall;
-        sr.sharedMaterial = unlit;
-        sr.sortingOrder = OrderBall;
+        // The picture is its own child, so it can squash on impact without touching the collider
+        SpriteRenderer sr = MakeSprite("Body", go.transform, sBall, Color.white, OrderBall);
 
         CircleCollider2D col = go.AddComponent<CircleCollider2D>();
         col.radius = 0.2f;
@@ -770,7 +899,18 @@ public static partial class GameBuilder
         p.grabFront = grabFront;
         p.body.color = color;
         p.glow.color = WithAlpha(color, 0.45f);
+        if (p.marker != null) p.marker.sprite = MarkerFor(color);
         return p;
+    }
+
+    // Colour-blind marker per team: Blue = circle, Pink = star, Green = square, Orange = diamond
+    static Sprite MarkerFor(Color team)
+    {
+        string shape = team == Pink || team == Coral ? "ball_star"
+                     : team == Green ? "ball_square"
+                     : team == Orange ? "ball_diamond"
+                     : "ball";
+        return AssetDatabase.LoadAssetAtPath<Sprite>(SpriteDir + shape + ".png");
     }
 
     static Goal MakeGoal(GameObject prefab, Transform parent, string name, Vector2 pos, Vector2 size,
@@ -953,7 +1093,7 @@ public static partial class GameBuilder
         PlayerSettings.SetApplicationIdentifier(android, PackageName);
         PlayerSettings.bundleVersion = VersionName;
         if (PlayerSettings.Android.bundleVersionCode < 1) PlayerSettings.Android.bundleVersionCode = 1;
-        PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;     // Android 6.0+
+        PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;     // Android 7.1+ (Unity 6.4 minimum)
         PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)TargetApi;
         PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;         // what Google Play requires
@@ -1022,8 +1162,7 @@ public static partial class GameBuilder
     static bool KeystoreReady()
     {
         bool hasKey = PlayerSettings.Android.useCustomKeystore
-                      && !string.IsNullOrEmpty(PlayerSettings.Android.keystoreName)
-                      && System.IO.File.Exists(PlayerSettings.Android.keystoreName)
+                      && System.IO.File.Exists(KeystorePath())
                       && !string.IsNullOrEmpty(PlayerSettings.Android.keyaliasName);
         bool hasPasswords = !string.IsNullOrEmpty(PlayerSettings.Android.keystorePass)
                             && !string.IsNullOrEmpty(PlayerSettings.Android.keyaliasPass);
@@ -1042,6 +1181,15 @@ public static partial class GameBuilder
         EditorUtility.DisplayDialog("Paddle Clash: signing key needed", how, "OK");
         SettingsService.OpenProjectSettings("Project/Player");
         return false;
+    }
+
+    // Unity stores a keystore inside the project as "{inproject}: file.keystore"
+    static string KeystorePath()
+    {
+        string path = PlayerSettings.Android.keystoreName ?? "";
+        const string InProject = "{inproject}:";
+        if (path.StartsWith(InProject)) path = path.Substring(InProject.Length).Trim();
+        return path;
     }
 
     static bool BuildAndroid(string path, BuildOptions options)
@@ -1153,6 +1301,31 @@ public static partial class GameBuilder
 
     static AudioClip Sound(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Sounds/Neon/" + name + ".wav");
 
+    // A looping music player object (child "Music"). The music file streams from
+    // storage as compressed audio, so it doesn't sit in memory.
+    static AudioSource MusicPlayer(Transform parent, string track)
+    {
+        string path = "Assets/Sounds/Music/" + track + ".wav";
+        AudioImporter importer = AssetImporter.GetAtPath(path) as AudioImporter;
+        if (importer != null)
+        {
+            AudioImporterSampleSettings settings = importer.defaultSampleSettings;
+            settings.loadType = AudioClipLoadType.Streaming;
+            settings.compressionFormat = AudioCompressionFormat.Vorbis;
+            settings.quality = 0.6f;
+            importer.defaultSampleSettings = settings;
+            importer.SaveAndReimport();
+        }
+
+        AudioSource source = new GameObject("Music").AddComponent<AudioSource>();
+        source.transform.SetParent(parent, false);
+        source.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+        source.loop = true;
+        source.playOnAwake = false; // started by the scene's script with the saved volume
+        source.volume = 0.5f;
+        return source;
+    }
+
     static Color WithAlpha(Color c, float a) => new Color(c.r, c.g, c.b, a);
 
     // Readable text on a solid button of this colour
@@ -1181,6 +1354,7 @@ public static partial class GameBuilder
         sPanelOutline = SpriteAsset("ui_panel_outline", 100f, new Vector4(40, 40, 40, 40));
         sPause = SpriteAsset("icon_pause", 100f, Vector4.zero);
         sPowerUp = SpriteAsset("powerup", 128f, Vector4.zero);
+        sArrow = SpriteAsset("arrow", 128f, Vector4.zero);
         sCoin = SpriteAsset("coin", 256f, Vector4.zero);
         // Ball skin shapes, same size as the ball
         foreach (string shape in new[] { "ball_square", "ball_diamond", "ball_hex", "ball_star", "ball_ring" })

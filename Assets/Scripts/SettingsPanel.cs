@@ -5,10 +5,13 @@ using UnityEngine;
 public class SettingsPanel : MonoBehaviour
 {
     public TMP_Text soundLabel;
+    public TMP_Text musicLabel;
     public TMP_Text difficultyLabel;
     public TMP_Text pointsLabel;
     public TMP_Text vibrationLabel;
 
+    [Tooltip("The menu's music player: its volume follows the MUSIC setting")]
+    public AudioSource music;
     public AudioSource sfx;
     public AudioClip clickSound;
 
@@ -29,6 +32,13 @@ public class SettingsPanel : MonoBehaviour
     public void CycleSound()
     {
         Settings.VolumeIndex = (Settings.VolumeIndex + 1) % Settings.Volumes.Length;
+        Changed();
+    }
+
+    public void CycleMusic()
+    {
+        Settings.MusicIndex = (Settings.MusicIndex + 1) % Settings.Volumes.Length;
+        if (music != null) music.volume = Settings.MusicVolume;
         Changed();
     }
 
@@ -61,6 +71,8 @@ public class SettingsPanel : MonoBehaviour
     {
         float volume = Settings.Volumes[Settings.VolumeIndex];
         soundLabel.text = "SOUND:  " + (volume == 0f ? "OFF" : Mathf.RoundToInt(volume * 100f) + "%");
+        if (musicLabel != null)
+            musicLabel.text = "MUSIC:  " + (Settings.MusicVolume == 0f ? "OFF" : Mathf.RoundToInt(Settings.MusicVolume * 100f) + "%");
         difficultyLabel.text = "CPU:  " + Settings.DifficultyNames[Settings.Difficulty];
         pointsLabel.text = "POINTS TO WIN:  " + Settings.PointsToWin;
         vibrationLabel.text = "VIBRATION:  " + (Settings.Vibration ? "ON" : "OFF");

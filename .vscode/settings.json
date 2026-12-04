@@ -56,5 +56,5 @@
         "temp/": true,
         "Temp/": true
     },
-    "dotnet.defaultSolution": "PingPongVsAI.sln"
+    "dotnet.defaultSolution": "PingPongVsAI.slnx"
 }

@@ -1,5 +1,5 @@
-// The 10 achievements. Each one unlocks a skin or theme
-// (set on the Cosmetic asset's "Achievement Id"). Checked in GameManager.
+// The 25 achievements. Some unlock a skin or theme (set on the Cosmetic asset's
+// "Achievement Id"). Checked in GameManager, and the daily streak in MainMenu.
 public static class Achievements
 {
     public class Info
@@ -25,6 +25,22 @@ public static class Achievements
         new Info("party", "Party Time", "Finish a 4 player match"),
         new Info("veteran", "Veteran", "Play 25 matches"),
         new Info("rich", "Big Earner", "Earn 1000 coins in total"),
+
+        new Info("wins_25", "Seasoned", "Beat the CPU 25 times"),
+        new Info("wins_100", "Centurion", "Beat the CPU 100 times"),
+        new Info("hard_10", "Hard Hitter", "Beat the CPU on Hard 10 times"),
+        new Info("flawless_hard", "Untouchable", "Beat the CPU on Hard without letting in a goal"),
+        new Info("speed_60", "Speed Run", "Beat the CPU in under 1 minute"),
+        new Info("speed_hard", "Lightning", "Beat the CPU on Hard in under 2 minutes"),
+        new Info("comeback", "Comeback Kid", "Beat the CPU after being 2 points behind"),
+        new Info("long_game", "Long Game", "Beat the CPU in a first-to-11 match"),
+        new Info("rally_50", "Marathon", "Hit a 50-shot rally"),
+        new Info("powerups_25", "Power Hungry", "Collect 25 power-ups"),
+        new Info("clean_sweep", "Clean Sweep", "Win a 4 player match without losing a life"),
+        new Info("matches_100", "Regular", "Play 100 matches"),
+        new Info("tycoon", "Tycoon", "Earn 5000 coins in total"),
+        new Info("streak_7", "Dedicated", "Collect the daily reward 7 days in a row"),
+        new Info("champion", "Champion", "Win the tournament"),
     };
 
     public static Info Get(string id)

@@ -20,6 +20,16 @@ public class Goal : MonoBehaviour
     [HideInInspector] public int conceded;
 
     float shieldTimer;
+    float pop;               // score label bounce, fades to 0
+    Vector3 labelScale = Vector3.one;
+
+    void Awake()
+    {
+        if (label != null) labelScale = label.transform.localScale;
+    }
+
+    // Makes the score label bounce (called when its number changes)
+    public void PopLabel() => pop = 1f;
 
     public void RaiseShield(float seconds)
     {
@@ -36,6 +46,12 @@ public class Goal : MonoBehaviour
 
     void Update()
     {
+        if (label != null && pop > 0f)
+        {
+            pop = Mathf.MoveTowards(pop, 0f, Time.unscaledDeltaTime * 3f);
+            label.transform.localScale = labelScale * (1f + 0.5f * pop * pop);
+        }
+
         if (shieldTimer <= 0f) return;
         shieldTimer -= Time.deltaTime;
         if (shieldTimer <= 0f) LowerShield();

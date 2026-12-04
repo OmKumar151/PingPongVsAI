@@ -12,8 +12,11 @@ public class Ball : MonoBehaviour
     [Range(10f, 80f)] public float maxBounceAngle = 55f;
 
     [Header("Look (set by the equipped skin)")]
+    [Tooltip("The ball picture: a child object, so it can squash without changing the collider")]
     public SpriteRenderer body;
     public SpriteRenderer glow;
+    [Tooltip("How much the ball squashes on impact (0 = never)")]
+    [Range(0f, 0.5f)] public float squashAmount = 0.3f;
 
     [Header("Effects")]
     public AudioClip paddleSound;
@@ -29,6 +32,8 @@ public class Ball : MonoBehaviour
     AudioSource audioSource;
     float speed;
     Color trailColor = Color.white;
+    float squash;          // 1 right after an impact, back to 0 quickly
+    bool squashSideways;   // squash along X (side hit) or Y (top/bottom hit)
 
     void Awake()
     {
@@ -44,6 +49,8 @@ public class Ball : MonoBehaviour
         transform.position = Vector3.zero;
         speed = startSpeed;
         LastPaddle = null;
+        squash = 0f;
+        if (body != null && body.transform != transform) body.transform.localScale = Vector3.one;
         if (trail != null) trail.Clear();
         TintTrail(trailColor);
     }
@@ -72,9 +79,21 @@ public class Ball : MonoBehaviour
         rb.linearVelocity = direction.normalized * speed;
     }
 
+    // Squash and stretch on the picture only (the collider stays round)
+    void Update()
+    {
+        if (body == null || body.transform == transform || squash <= 0f) return;
+        squash = Mathf.MoveTowards(squash, 0f, Time.deltaTime * 8f);
+        float flat = 1f - squashAmount * squash, wide = 1f + squashAmount * 0.7f * squash;
+        body.transform.localScale = squashSideways ? new Vector3(flat, wide, 1f) : new Vector3(wide, flat, 1f);
+    }
+
     void OnCollisionEnter2D(Collision2D collision)
     {
         Vector2 point = collision.GetContact(0).point;
+        Vector2 normal = collision.GetContact(0).normal;
+        squash = 1f;
+        squashSideways = Mathf.Abs(normal.x) > Mathf.Abs(normal.y);
         Paddle paddle = collision.collider.GetComponent<Paddle>();
 
         if (paddle != null)
@@ -91,7 +110,7 @@ public class Ball : MonoBehaviour
             paddle.Flash();
             Play(paddleSound, 1f + (speed - startSpeed) * 0.04f);
             Sparks(point, paddle.color, 16);
-            if (GameManager.Instance != null) GameManager.Instance.OnPaddleHit(speed >= maxSpeed);
+            if (GameManager.Instance != null) GameManager.Instance.OnPaddleHit(paddle, speed >= maxSpeed);
         }
         else
         {
