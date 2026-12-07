@@ -88,8 +88,18 @@ public static partial class GameBuilder
         Button statsButton = MakeButton(homeSafe, "Stats", "STATS", SkyBlue, Vector2.zero, new Vector2(260f, 95f));
         RectTransform sb = (RectTransform)statsButton.transform;
         sb.anchorMin = sb.anchorMax = sb.pivot = new Vector2(0f, 1f);
-        sb.anchoredPosition = new Vector2(40f, -30f);
+        sb.anchoredPosition = new Vector2(170f, -30f);
         statsButton.GetComponentInChildren<TMP_Text>().fontSize = 46;
+
+        // Profile: the player's avatar, top left, beside Stats
+        RectTransform profileRt = new GameObject("Profile", typeof(RectTransform)).GetComponent<RectTransform>();
+        profileRt.SetParent(homeSafe, false);
+        profileRt.anchorMin = profileRt.anchorMax = profileRt.pivot = new Vector2(0f, 1f);
+        profileRt.anchoredPosition = new Vector2(40f, -22f);
+        profileRt.sizeDelta = new Vector2(110f, 110f);
+        menu.profileButtonAvatar = AvatarFace(profileRt, 110f, AvatarBadges[0].color, AvatarBadges[0].icon, AvatarBadges[0].iconColor, false);
+        Button profileButton = profileRt.gameObject.AddComponent<Button>();
+        profileButton.targetGraphic = menu.profileButtonAvatar.face;
 
         // ---- Mode select screen
         RectTransform modes = Panel("Select Mode", canvas, new Color(0.03f, 0.04f, 0.07f, 0.55f));
@@ -122,6 +132,8 @@ public static partial class GameBuilder
         BuildBestTimesPanel(canvas, menu);
         BuildStatsPanel(canvas, menu);
         BuildDailyPanel(canvas, menu);
+        BuildProfilePanel(canvas, menu);
+        UnityEventTools.AddPersistentListener(profileButton.onClick, menu.OpenProfile);
         menu.coinSound = Sound("coin");
 
         menu.homePanel = home.gameObject;
@@ -135,6 +147,8 @@ public static partial class GameBuilder
         UnityEventTools.AddPersistentListener(settingsButton.onClick, settings.Open);
         UnityEventTools.AddPersistentListener(quit.onClick, menu.Quit);
         UnityEventTools.AddPersistentListener(back.onClick, menu.ShowHome);
+
+        menu.loading = BuildLoadingScreen();
 
         EditorSceneManager.SaveScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), MenuScenePath);
         SetBuildScenes();
@@ -290,6 +304,123 @@ public static partial class GameBuilder
         TMP_Text s = MakeText(row, "Score", score, size, color, new Vector2(185f, 0f), new Vector2(170f, 70f));
         TMP_Text t = MakeText(row, "Time", time, size, color, new Vector2(375f, 0f), new Vector2(190f, 70f));
         foreach (TMP_Text cell in new[] { r, n, s, t }) cell.raycastTarget = false;
+    }
+
+    // ==================================================================== profile
+
+    // Avatar badges: a solid team colour with a ball shape (or coin / power-up)
+    static readonly (string id, Color color, string icon, Color iconColor)[] AvatarBadges =
+    {
+        ("blue", new Color(0.2f, 0.55f, 0.95f), "ball", Color.white),
+        ("pink", new Color(0.93f, 0.3f, 0.5f), "ball_star", Color.white),
+        ("green", new Color(0.27f, 0.72f, 0.4f), "ball_diamond", Color.white),
+        ("orange", new Color(0.98f, 0.55f, 0.18f), "ball_hex", Color.white),
+        ("gold", new Color(0.98f, 0.76f, 0.2f), "ball_star", new Color(0.1f, 0.12f, 0.17f)),
+        ("sky", new Color(0.35f, 0.72f, 0.95f), "ball_ring", Color.white),
+        ("coral", new Color(0.95f, 0.45f, 0.4f), "ball_square", Color.white),
+        ("coin", new Color(0.25f, 0.29f, 0.37f), "coin", Color.white),
+        ("power", new Color(0.55f, 0.4f, 0.9f), "powerup", Color.white),
+    };
+
+    static Sprite ArtSprite(string name) => AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/Sprites/" + name + ".png");
+
+    // A round face (solid colour) with an icon, and a hidden round photo on top
+    static MainMenu.AvatarView AvatarFace(RectTransform parent, float size, Color color, string icon, Color iconColor, bool photoShown)
+    {
+        var view = new MainMenu.AvatarView();
+        view.face = UIImage("Face", parent, sBall, false, Vector2.zero, new Vector2(size, size));
+        view.face.color = color;
+        view.face.raycastTarget = true;
+
+        view.icon = UIImage("Icon", view.face.transform, ArtSprite(icon), false, Vector2.zero, new Vector2(size * 0.56f, size * 0.56f));
+        view.icon.color = iconColor;
+        view.icon.preserveAspect = true;
+        view.icon.enabled = !photoShown;
+
+        Image mask = UIImage("Mask", view.face.transform, sBall, false, Vector2.zero, new Vector2(size, size));
+        mask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+        view.photo = new GameObject("Photo", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+        view.photo.transform.SetParent(mask.transform, false);
+        view.photo.rectTransform.anchorMin = Vector2.zero;
+        view.photo.rectTransform.anchorMax = Vector2.one;
+        view.photo.rectTransform.offsetMin = view.photo.rectTransform.offsetMax = Vector2.zero;
+        view.photo.raycastTarget = false;
+        mask.gameObject.SetActive(photoShown);
+        return view;
+    }
+
+    // Profile window: big avatar, Google Play name + sign in, and the avatar row
+    // (the Google profile picture first, shown once it has downloaded)
+    static void BuildProfilePanel(Transform canvas, MainMenu menu)
+    {
+        RectTransform panel = Panel("Profile", canvas, Dim);
+        RectTransform box = Box(panel, new Vector2(1300f, 880f), SkyBlue);
+        MakeText(box, "Header", "PROFILE", 86, SkyBlue, new Vector2(0f, 345f), new Vector2(1200f, 110f));
+
+        RectTransform big = new GameObject("Big Avatar", typeof(RectTransform)).GetComponent<RectTransform>();
+        big.SetParent(box, false);
+        big.anchoredPosition = new Vector2(-400f, 110f);
+        big.sizeDelta = new Vector2(230f, 230f);
+        menu.profileBigAvatar = AvatarFace(big, 230f, AvatarBadges[0].color, AvatarBadges[0].icon, AvatarBadges[0].iconColor, false);
+        menu.profileBigAvatar.face.raycastTarget = false;
+
+        menu.profileName = MakeText(box, "Name", "GUEST", 64, Color.white, new Vector2(180f, 185f), new Vector2(760f, 90f));
+        menu.profileName.alignment = TextAlignmentOptions.Left;
+        menu.profileName.overflowMode = TextOverflowModes.Ellipsis;
+        menu.profileStatus = MakeText(box, "Status", "PLAYING AS GUEST", 36, new Color(0.78f, 0.81f, 0.87f), new Vector2(180f, 95f), new Vector2(760f, 100f));
+        menu.profileStatus.alignment = TextAlignmentOptions.Left;
+        menu.profileStatus.raycastTarget = menu.profileName.raycastTarget = false;
+
+        menu.signInButton = MakeButton(box, "Sign In", "SIGN IN WITH GOOGLE PLAY", Green, new Vector2(130f, -5f), new Vector2(660f, 100f));
+        menu.signInButton.GetComponentInChildren<TMP_Text>().fontSize = 34;
+        UnityEventTools.AddPersistentListener(menu.signInButton.onClick, menu.SignIn);
+
+        MakeText(box, "Choose", "CHOOSE AVATAR", 34, new Color(0.68f, 0.71f, 0.77f), new Vector2(0f, -115f), new Vector2(1200f, 50f)).raycastTarget = false;
+
+        RectTransform row = new GameObject("Avatars", typeof(RectTransform), typeof(HorizontalLayoutGroup)).GetComponent<RectTransform>();
+        row.SetParent(box, false);
+        row.anchoredPosition = new Vector2(0f, -215f);
+        row.sizeDelta = new Vector2(1240f, 100f);
+        HorizontalLayoutGroup layout = row.GetComponent<HorizontalLayoutGroup>();
+        layout.spacing = 16f;
+        layout.childAlignment = TextAnchor.MiddleCenter;
+        layout.childControlWidth = layout.childControlHeight = false;
+        layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+
+        var tiles = new List<Button>();
+        var ids = new List<string>();
+        tiles.Add(AvatarTile(row, "Google Photo", new Color(0.25f, 0.29f, 0.37f), "ball", Color.white, true));
+        ids.Add(Progress.GoogleAvatar);
+        foreach (var badge in AvatarBadges)
+        {
+            tiles.Add(AvatarTile(row, "Avatar " + badge.id, badge.color, badge.icon, badge.iconColor, false));
+            ids.Add(badge.id);
+        }
+        menu.avatarTiles = tiles.ToArray();
+        menu.avatarIds = ids.ToArray();
+
+        Button back = SmallButton(box, "Back", "BACK", Neutral, new Vector2(0f, -360f));
+        UnityEventTools.AddPersistentListener(back.onClick, menu.CloseProfile);
+
+        menu.profilePanel = panel.gameObject;
+        panel.gameObject.SetActive(false);
+    }
+
+    // One avatar choice: a gold "Selected" ring behind the round face
+    static Button AvatarTile(RectTransform row, string name, Color color, string icon, Color iconColor, bool photo)
+    {
+        RectTransform tile = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+        tile.SetParent(row, false);
+        tile.sizeDelta = new Vector2(100f, 100f);
+
+        Image ring = UIImage("Selected", tile, sBall, false, Vector2.zero, new Vector2(100f, 100f));
+        ring.color = Gold;
+        ring.gameObject.SetActive(false);
+
+        MainMenu.AvatarView face = AvatarFace(tile, 84f, color, icon, iconColor, photo);
+        Button b = tile.gameObject.AddComponent<Button>();
+        b.targetGraphic = face.face;
+        return b;
     }
 
     // Daily reward: Day 1-7 tiles (today's in gold) and a CLAIM button

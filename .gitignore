@@ -83,3 +83,5 @@ node_modules/
 # Signing keys: never commit
 *.keystore
 *.jks
+# Unity's native tooling cache
+.utmp/

@@ -8,7 +8,7 @@ using UnityEngine;
 public class CameraFit : MonoBehaviour
 {
     [Tooltip("Width and height (world units) that must stay visible")]
-    public Vector2 view = new Vector2(18f, 10.4f);
+    public Vector2 view = new Vector2(18f, 11.4f);
     [Tooltip("How fast a shake dies down (world units per second)")]
     public float shakeFade = 1.5f;
 

@@ -134,6 +134,7 @@ public static partial class GameBuilder
         BuildVersusArena(gm, paddlePrefab, wallPrefab, goalPrefab);
         BuildFourPlayerArena(gm, paddlePrefab, wallPrefab, goalPrefab);
         BuildUI(gm);
+        gm.loading = BuildLoadingScreen();
 
         // Equipped skin + theme
         CosmeticApplier looks = gm.gameObject.AddComponent<CosmeticApplier>();
@@ -308,16 +309,16 @@ public static partial class GameBuilder
         hud.GetComponent<Image>().raycastTarget = false;
         hud.gameObject.AddComponent<SafeArea>();
         gm.hudPanel = hud.gameObject;
-        Button pause = MakeButton(hud, "Pause Button", "", Color.white, new Vector2(0f, 0f), new Vector2(130f, 130f));
+        Button pause = MakeButton(hud, "Pause Button", "", Color.white, new Vector2(0f, 0f), new Vector2(96f, 96f));
         RectTransform pr = (RectTransform)pause.transform;
         pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 1f);
-        pr.anchoredPosition = new Vector2(0f, -85f);
+        pr.anchoredPosition = new Vector2(0f, -58f);
         Image icon = new GameObject("Icon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
         icon.transform.SetParent(pause.transform, false);
         icon.sprite = sPause;
         icon.color = DarkText;
         icon.raycastTarget = false;
-        ((RectTransform)icon.transform).sizeDelta = new Vector2(70f, 70f);
+        ((RectTransform)icon.transform).sizeDelta = new Vector2(52f, 52f);
         UnityEventTools.AddPersistentListener(pause.onClick, gm.Pause);
         if (gm.abilities != null)
         {
@@ -331,10 +332,10 @@ public static partial class GameBuilder
         gm.countdownLabel.gameObject.SetActive(false);
 
         // Match clock, top left (1 Player only: wins go on the Best Scores board)
-        gm.timerLabel = MakeText(hud, "Match Timer", "00:00.0", 50, Color.white, Vector2.zero, new Vector2(320f, 80f));
+        gm.timerLabel = MakeText(hud, "Match Timer", "00:00.0", 40, Color.white, Vector2.zero, new Vector2(280f, 60f));
         RectTransform tr = gm.timerLabel.rectTransform;
         tr.anchorMin = tr.anchorMax = tr.pivot = new Vector2(0f, 1f);
-        tr.anchoredPosition = new Vector2(40f, -45f);
+        tr.anchoredPosition = new Vector2(40f, -28f);
         gm.timerLabel.alignment = TextAlignmentOptions.Left;
         gm.timerLabel.raycastTarget = false;
 
@@ -402,6 +403,85 @@ public static partial class GameBuilder
         // Expand: the whole 1920x1080 layout always fits, on any screen shape
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
         return canvasGo.transform;
+    }
+
+    // Loading screen (both scenes): solid dark page with the title, a mini
+    // table where a ball rallies between a blue and a pink paddle, and a
+    // progress bar. Saved hidden so it doesn't cover the scene while editing;
+    // MainMenu.Reveal / LoadScene show it when the game runs.
+    static MainMenu.LoadingScreen BuildLoadingScreen()
+    {
+        GameObject canvasGo = new GameObject("Loading", typeof(Canvas), typeof(CanvasScaler),
+                                             typeof(GraphicRaycaster), typeof(CanvasGroup));
+        Canvas c = canvasGo.GetComponent<Canvas>();
+        c.renderMode = RenderMode.ScreenSpaceOverlay;
+        c.sortingOrder = 100; // above every other canvas
+        CanvasScaler scaler = canvasGo.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        Transform screen = canvasGo.transform;
+
+        Panel("Background", screen, ScreenColor);
+        MakeText(screen, "Title", "PADDLE CLASH", 130, Color.white, new Vector2(0f, 310f), new Vector2(1400f, 180f));
+        MakeText(screen, "Subtitle", "ARCADE TABLE TENNIS", 36, Gold, new Vector2(0f, 205f), new Vector2(1400f, 56f));
+
+        // Mini table
+        RectTransform table = Box(screen, new Vector2(760f, 300f), WallColor);
+        table.name = "Table";
+        table.anchoredPosition = new Vector2(0f, -20f);
+        table.GetComponent<Image>().color = new Color(0.16f, 0.42f, 0.74f);
+        Image line = new GameObject("Centre Line", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        line.transform.SetParent(table, false);
+        line.rectTransform.sizeDelta = new Vector2(6f, 260f);
+        line.color = WallColor;
+
+        Image LoadingSprite(string name, Sprite sprite, Color color, Vector2 pos, Vector2 size)
+        {
+            Image img = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            img.transform.SetParent(table, false);
+            img.sprite = sprite;
+            img.color = color;
+            img.rectTransform.anchoredPosition = pos;
+            img.rectTransform.sizeDelta = size;
+            img.raycastTarget = false;
+            return img;
+        }
+        LoadingSprite("Blue Paddle", sPaddle, Blue, new Vector2(-325f, 0f), new Vector2(28f, 116f));
+        LoadingSprite("Pink Paddle", sPaddle, Pink, new Vector2(325f, 0f), new Vector2(28f, 116f));
+        Image ball = LoadingSprite("Ball", sBall, Color.white, Vector2.zero, new Vector2(36f, 36f));
+
+        // Progress bar
+        RectTransform track = new GameObject("Progress Bar", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+        track.SetParent(screen, false);
+        track.anchoredPosition = new Vector2(0f, -235f);
+        track.sizeDelta = new Vector2(760f, 34f);
+        Image trackImg = track.GetComponent<Image>();
+        trackImg.sprite = sPanel;
+        trackImg.type = Image.Type.Sliced;
+        trackImg.color = new Color(0.2f, 0.24f, 0.31f);
+        Image fill = new GameObject("Fill", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        fill.transform.SetParent(track, false);
+        fill.rectTransform.anchorMin = Vector2.zero;
+        fill.rectTransform.anchorMax = Vector2.one;
+        fill.rectTransform.offsetMin = new Vector2(5f, 5f);
+        fill.rectTransform.offsetMax = new Vector2(-5f, -5f);
+        fill.sprite = sPanel;
+        fill.color = Gold;
+        fill.type = Image.Type.Filled;
+        fill.fillMethod = Image.FillMethod.Horizontal;
+        fill.fillAmount = 0f;
+
+        MakeText(screen, "Label", "LOADING", 44, Color.white, new Vector2(0f, -305f), new Vector2(700f, 70f));
+
+        canvasGo.SetActive(false);
+        return new MainMenu.LoadingScreen
+        {
+            group = canvasGo.GetComponent<CanvasGroup>(),
+            bar = fill,
+            ball = ball.rectTransform,
+            rallyWidth = 290f,
+        };
     }
 
     static void ModeButton(MainMenu menu, Transform parent, string title, string sub, int mode, Color color, Vector2 pos)
@@ -1016,7 +1096,9 @@ public static partial class GameBuilder
     {
         GameObject go = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
         go.tag = "MainCamera";
-        go.transform.position = new Vector3(0f, 0f, -10f);
+        // Raised half a unit: the extra view height all goes above the top wall,
+        // leaving a strip for the HUD (timer, pause) clear of the table.
+        go.transform.position = new Vector3(0f, 0.5f, -10f);
         Camera cam = go.GetComponent<Camera>();
         cam.orthographic = true;
         cam.orthographicSize = 5.2f;
@@ -1115,7 +1197,13 @@ public static partial class GameBuilder
         SetupAndroidBuild();
         EditorUserBuildSettings.buildAppBundle = false;
         EditorUserBuildSettings.development = true;
-        BuildAndroid(TestApkPath, BuildOptions.Development);
+
+        // Test builds are signed with Unity's debug key, so no passwords are needed.
+        // (Only release builds for Google Play use your upload key.)
+        bool customKey = PlayerSettings.Android.useCustomKeystore;
+        PlayerSettings.Android.useCustomKeystore = false;
+        try { BuildAndroid(TestApkPath, BuildOptions.Development); }
+        finally { PlayerSettings.Android.useCustomKeystore = customKey; }
     }
 
     // The .aab you upload to Google Play: a signed release build. Each one gets
@@ -1168,11 +1256,14 @@ public static partial class GameBuilder
                             && !string.IsNullOrEmpty(PlayerSettings.Android.keyaliasPass);
         if (hasKey && hasPasswords) return true;
 
-        string how = hasKey
-            ? "Enter the keystore password and the key password:\n" +
-              "Edit > Project Settings > Player > Android tab > Publishing Settings.\n\n" +
-              "(Unity forgets them every time it closes, on purpose.)"
-            : "Release builds need your upload key (keystore). Create it once:\n\n" +
+        // Key is set up, only the passwords are missing: ask for them right here
+        if (hasKey)
+        {
+            SigningPasswordsWindow.Open();
+            return false;
+        }
+
+        string how = "Release builds need your upload key (keystore). Create it once:\n\n" +
               "1. Edit > Project Settings > Player > Android tab > Publishing Settings\n" +
               "2. Keystore Manager > Keystore... > Create New > Anywhere\n" +
               "3. Save it OUTSIDE the project, e.g. Documents\\PaddleClash-keys\n" +
@@ -1382,5 +1473,41 @@ public static partial class GameBuilder
         imp.SaveAndReimport();
 
         return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
+}
+
+// Asks for the signing passwords before a release build. Unity forgets them
+// whenever it closes (on purpose), and they are never written to disk.
+class SigningPasswordsWindow : EditorWindow
+{
+    string keystorePassword = "", keyPassword = "";
+
+    public static void Open()
+    {
+        var window = GetWindow<SigningPasswordsWindow>(true, "Paddle Clash: signing passwords");
+        window.minSize = window.maxSize = new Vector2(460f, 230f);
+    }
+
+    void OnGUI()
+    {
+        GUILayout.Space(8f);
+        string keystore = (PlayerSettings.Android.keystoreName ?? "").Replace("{inproject}:", "").Trim();
+        EditorGUILayout.LabelField("Keystore", System.IO.Path.GetFileName(keystore));
+        EditorGUILayout.LabelField("Key alias", PlayerSettings.Android.keyaliasName);
+        GUILayout.Space(6f);
+        keystorePassword = EditorGUILayout.PasswordField("Keystore password", keystorePassword);
+        keyPassword = EditorGUILayout.PasswordField("Key password", keyPassword);
+        EditorGUILayout.HelpBox("The passwords you chose when you created the keystore. " +
+                                "If you used one password for both, type it in both boxes.", MessageType.Info);
+
+        GUI.enabled = keystorePassword != "" && keyPassword != "";
+        if (GUILayout.Button("Build Release AAB", GUILayout.Height(32f)))
+        {
+            PlayerSettings.Android.keystorePass = keystorePassword;
+            PlayerSettings.Android.keyaliasPass = keyPassword;
+            Close();
+            EditorApplication.delayCall += GameBuilder.BuildAndroidReleaseAab; // build after this window closes
+        }
+        GUI.enabled = true;
     }
 }

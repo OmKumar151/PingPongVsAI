@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!114 &-7341141317091357386
+--- !u!114 &-4282376045129609208
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -63,9 +63,9 @@ MonoBehaviour:
   m_Name: GamePostFX
   m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.VolumeProfile
   components:
-  - {fileID: -7341141317091357386}
-  - {fileID: 5799261369021628227}
---- !u!114 &5799261369021628227
+  - {fileID: -4282376045129609208}
+  - {fileID: 2149772204750356036}
+--- !u!114 &2149772204750356036
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}

@@ -4,8 +4,8 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Main menu scene: the home screen (Play, Best Scores, Skins & Themes, Settings, Quit)
-// and the mode select screen (with the Abilities on/off switch). Mode buttons call PlayMode with
+// Main menu scene: the home screen (Play, Best Scores, Skins & Themes, Settings, Quit),
+// the Profile window (Google Play account + avatar) and the mode select screen (with the Abilities on/off switch). Mode buttons call PlayMode with
 // 0 = 1 Player, 1 = 2 Players, 2 = 2 vs 2, 3 = 4 Players.
 public class MainMenu : MonoBehaviour
 {
@@ -48,6 +48,55 @@ public class MainMenu : MonoBehaviour
     public TMP_Text[] statValues;
     public ScrollRect statsScroll;
 
+    [Header("Profile")]
+    public GameObject profilePanel;
+    [Tooltip("Avatar on the home screen's profile button")]
+    public AvatarView profileButtonAvatar;
+    [Tooltip("Large avatar in the Profile window")]
+    public AvatarView profileBigAvatar;
+    public TMP_Text profileName;
+    public TMP_Text profileStatus;
+    public Button signInButton;
+    [Tooltip("Avatar tiles. Each has a \"Selected\" ring child and a \"Face\" child " +
+             "(an AvatarView look: Face image, Icon image, optional Mask/Photo)")]
+    public Button[] avatarTiles;
+    [Tooltip("Per tile: a badge id, or \"google\" for the Google Play profile picture")]
+    public string[] avatarIds;
+
+    // A round avatar: a coloured face with an icon, or a profile picture.
+    [System.Serializable]
+    public class AvatarView
+    {
+        public Image face;
+        public Image icon;
+        [Tooltip("Optional: the profile picture, inside a round mask")]
+        public RawImage photo;
+
+        public void ShowBadge(Image fromFace, Image fromIcon)
+        {
+            SetPhoto(null);
+            if (face != null && fromFace != null) face.color = fromFace.color;
+            if (icon != null && fromIcon != null)
+            {
+                icon.sprite = fromIcon.sprite;
+                icon.color = fromIcon.color;
+            }
+        }
+
+        public void ShowPhoto(Texture texture) => SetPhoto(texture);
+
+        void SetPhoto(Texture texture)
+        {
+            bool show = texture != null && photo != null;
+            if (photo != null)
+            {
+                photo.texture = texture;
+                photo.transform.parent.gameObject.SetActive(show);
+            }
+            if (icon != null) icon.enabled = !show;
+        }
+    }
+
     [Header("Audio")]
     public AudioSource music;
     public AudioSource sfx;
@@ -62,6 +111,7 @@ public class MainMenu : MonoBehaviour
 
     void Start()
     {
+        StartCoroutine(Reveal(loading));
         homePanel.SetActive(true);
         modesPanel.SetActive(false);
         RefreshAbilities();
@@ -71,6 +121,40 @@ public class MainMenu : MonoBehaviour
             if (!music.isPlaying) music.Play();
         }
         if (dailyPanel != null && Progress.DailyAvailable) ShowDaily();
+
+        // Account: sign in once per launch; show the avatar; take a newer
+        // cloud save (it reloads the menu so everything shows it)
+        Progress.StartAccount();
+        Progress.AccountChanged += RefreshProfile;
+        Progress.AvatarChanged += RefreshProfile;
+        Progress.CloudSaveArrived += TakeCloudSave;
+        if (profilePanel != null) profilePanel.SetActive(false);
+        for (int i = 0; i < avatarTiles.Length && i < avatarIds.Length; i++)
+        {
+            string id = avatarIds[i];
+            avatarTiles[i].onClick.AddListener(() => { Click(); Progress.Avatar = id; });
+        }
+        RefreshProfile();
+        TakeCloudSave();
+    }
+
+    void OnDestroy()
+    {
+        Progress.AccountChanged -= RefreshProfile;
+        Progress.AvatarChanged -= RefreshProfile;
+        Progress.CloudSaveArrived -= TakeCloudSave;
+    }
+
+    // Uploads changed progress when the phone leaves the game
+    void OnApplicationPause(bool paused)
+    {
+        if (paused) Progress.UploadIfDirty();
+    }
+
+    void TakeCloudSave()
+    {
+        if (Progress.ApplyCloudSave())
+            StartCoroutine(LoadScene(loading, SceneManager.GetActiveScene().name));
     }
 
     // Android Back button (Escape on a keyboard): close the top screen, or quit from home
@@ -78,6 +162,7 @@ public class MainMenu : MonoBehaviour
     {
         if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
         if (dailyPanel != null && dailyPanel.activeSelf) ClaimDaily();
+        else if (profilePanel != null && profilePanel.activeSelf) CloseProfile();
         else if (statsPanel != null && statsPanel.activeSelf) CloseStats();
         else if (bestPanel != null && bestPanel.activeSelf) CloseBestTimes();
         else if (shop != null && shop.gameObject.activeSelf) shop.Close();
@@ -105,7 +190,105 @@ public class MainMenu : MonoBehaviour
         Click();
         SelectedMode = (GameManager.Mode)mode;
         if (SelectedMode == GameManager.Mode.Tournament) GameManager.TournamentRound = 0; // a fresh run
-        SceneManager.LoadScene(gameScene);
+        StartCoroutine(LoadScene(loading, gameScene));
+    }
+
+    // ---------------------------------------------------------------- loading screen
+
+    // The "Loading" canvas in each scene: a mini table with a ball rallying
+    // between two paddles over a progress bar. It is saved showing, so a
+    // scene opens covered and Reveal fades it away once everything is set up.
+    [System.Serializable]
+    public class LoadingScreen
+    {
+        public CanvasGroup group;
+        [Tooltip("Filled image that shows the load progress")]
+        public Image bar;
+        [Tooltip("Ball that rallies left and right across the mini table")]
+        public RectTransform ball;
+        [Tooltip("How far the ball travels each way from the middle")]
+        public float rallyWidth = 250f;
+        public float rallySpeed = 1.6f;
+    }
+
+    [Header("Loading")]
+    public LoadingScreen loading;
+
+    static bool launched;
+
+    // Fades the scene's loading screen away. The first time the game opens
+    // the bar fills up first, so the launch reads as loading too.
+    public static System.Collections.IEnumerator Reveal(LoadingScreen ls)
+    {
+        if (ls == null || ls.group == null) yield break;
+        ls.group.gameObject.SetActive(true);
+        ls.group.alpha = 1f;
+        ls.group.blocksRaycasts = true;
+
+        float fill = launched ? 0.15f : 0.9f;
+        launched = true;
+        for (float t = 0f; t < fill; t += Time.unscaledDeltaTime)
+        {
+            Animate(ls, Mathf.Max(ls.bar != null ? ls.bar.fillAmount : 0f, t / fill));
+            yield return null;
+        }
+        Animate(ls, 1f);
+
+        for (float t = 0f; t < 0.3f; t += Time.unscaledDeltaTime)
+        {
+            ls.group.alpha = 1f - t / 0.3f;
+            Animate(ls, 1f);
+            yield return null;
+        }
+        ls.group.alpha = 0f;
+        ls.group.blocksRaycasts = false;
+        ls.group.gameObject.SetActive(false);
+    }
+
+    // Covers the screen, loads the scene in the background, then switches.
+    // The new scene's own loading screen takes over from there.
+    public static System.Collections.IEnumerator LoadScene(LoadingScreen ls, string scene)
+    {
+        Time.timeScale = 1f;
+        if (ls == null || ls.group == null)
+        {
+            SceneManager.LoadScene(scene);
+            yield break;
+        }
+
+        ls.group.gameObject.SetActive(true);
+        ls.group.blocksRaycasts = true;
+        for (float t = ls.group.alpha; t < 1f; t += Time.unscaledDeltaTime / 0.2f)
+        {
+            ls.group.alpha = t;
+            Animate(ls, 0f);
+            yield return null;
+        }
+        ls.group.alpha = 1f;
+
+        float start = Time.unscaledTime;
+        AsyncOperation op = SceneManager.LoadSceneAsync(scene);
+        op.allowSceneActivation = false;
+        // Unity stops at 0.9 until the scene may switch on
+        while (op.progress < 0.9f || Time.unscaledTime - start < 0.5f)
+        {
+            float real = Mathf.Clamp01(op.progress / 0.9f);
+            float timed = Mathf.Clamp01((Time.unscaledTime - start) / 0.5f);
+            Animate(ls, Mathf.Min(real, timed) * 0.9f);
+            yield return null;
+        }
+        op.allowSceneActivation = true;
+    }
+
+    static void Animate(LoadingScreen ls, float progress)
+    {
+        if (ls.bar != null) ls.bar.fillAmount = progress;
+        if (ls.ball == null) return;
+        // Straight across, with a small arc, bouncing off each paddle
+        float u = Mathf.PingPong(Time.unscaledTime * ls.rallySpeed, 1f);
+        float x = Mathf.Lerp(-ls.rallyWidth, ls.rallyWidth, u);
+        float y = Mathf.Sin(u * Mathf.PI) * 40f - 20f;
+        ls.ball.anchoredPosition = new Vector2(x, y);
     }
 
     // ---------------------------------------------------------------- daily reward
@@ -155,6 +338,89 @@ public class MainMenu : MonoBehaviour
             info += "\n<color=#F9C233>NEW ACHIEVEMENT: DEDICATED</color>";
         dailyInfo.text = info;
         dailyButtonLabel.text = "CLOSE";
+    }
+
+    // ---------------------------------------------------------------- profile
+
+    public void OpenProfile()
+    {
+        Click();
+        RefreshProfile();
+        profilePanel.SetActive(true);
+    }
+
+    public void CloseProfile()
+    {
+        Click();
+        profilePanel.SetActive(false);
+    }
+
+    public void SignIn()
+    {
+        Click();
+        Progress.SignIn();
+    }
+
+    void RefreshProfile()
+    {
+        bool signedIn = Progress.IsSignedIn;
+        Texture photo = signedIn ? Progress.Photo : null;
+
+        // Which tile is chosen: the Google picture needs a sign-in; an unknown
+        // id falls back to the first badge
+        string chosen = Progress.Avatar;
+        int shown = -1;
+        for (int i = 0; i < avatarIds.Length; i++)
+        {
+            bool google = avatarIds[i] == Progress.GoogleAvatar;
+            if (avatarIds[i] == chosen && (!google || photo != null)) shown = i;
+        }
+        if (shown < 0)
+            for (int i = 0; i < avatarIds.Length && shown < 0; i++)
+                if (avatarIds[i] != Progress.GoogleAvatar) shown = i;
+
+        for (int i = 0; i < avatarTiles.Length && i < avatarIds.Length; i++)
+        {
+            Transform tile = avatarTiles[i].transform;
+            bool google = avatarIds[i] == Progress.GoogleAvatar;
+            if (google)
+            {
+                // Only offered once the profile picture has arrived
+                tile.gameObject.SetActive(photo != null);
+                RawImage tilePhoto = tile.GetComponentInChildren<RawImage>(true);
+                if (tilePhoto != null) tilePhoto.texture = photo;
+            }
+            Transform ring = tile.Find("Selected");
+            if (ring != null) ring.gameObject.SetActive(i == shown);
+        }
+
+        if (shown >= 0)
+        {
+            if (avatarIds[shown] == Progress.GoogleAvatar)
+            {
+                profileButtonAvatar?.ShowPhoto(photo);
+                profileBigAvatar?.ShowPhoto(photo);
+            }
+            else
+            {
+                Transform face = avatarTiles[shown].transform.Find("Face");
+                Image faceImg = face != null ? face.GetComponent<Image>() : null;
+                Transform iconT = face != null ? face.Find("Icon") : null;
+                Image iconImg = iconT != null ? iconT.GetComponent<Image>() : null;
+                profileButtonAvatar?.ShowBadge(faceImg, iconImg);
+                profileBigAvatar?.ShowBadge(faceImg, iconImg);
+            }
+        }
+
+        if (profileName != null)
+            profileName.text = signedIn && Progress.AccountName != "" ? Progress.AccountName.ToUpper() : "GUEST";
+        if (profileStatus != null)
+            profileStatus.text = signedIn
+                ? "SIGNED IN WITH GOOGLE PLAY\n<size=80%><alpha=#AA>Your progress is saved to your account"
+                : Progress.AccountsAvailable
+                    ? "PLAYING AS GUEST\n<size=80%><alpha=#AA>Sign in to keep your progress on every phone"
+                    : "PLAYING AS GUEST\n<size=80%><alpha=#AA>Progress is saved on this phone";
+        if (signInButton != null) signInButton.gameObject.SetActive(!signedIn && Progress.AccountsAvailable);
     }
 
     // ---------------------------------------------------------------- stats

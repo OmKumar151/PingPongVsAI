@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -57,7 +57,7 @@ public class GameManager : MonoBehaviour
     public Goal[] fourPlayerGoals;
 
     [Header("Camera: area that must stay on screen")]
-    public Vector2 versusView = new Vector2(18f, 10.4f);
+    public Vector2 versusView = new Vector2(18f, 11.4f);
     public Vector2 fourPlayerView = new Vector2(12f, 11.4f);
 
     [Header("CPU difficulty (Easy, Normal, Hard)")]
@@ -93,6 +93,8 @@ public class GameManager : MonoBehaviour
 
     [Header("UI")]
     public string menuScene = "MainMenu";
+    [Tooltip("Loading canvas: covers the scene while it opens and while the menu loads")]
+    public MainMenu.LoadingScreen loading;
     public GameObject hudPanel;
     public GameObject pausePanel;
     public GameObject gameOverPanel;
@@ -168,6 +170,8 @@ public class GameManager : MonoBehaviour
     // The mode was picked in the MainMenu scene (1 Player if Game is played directly)
     void Start()
     {
+        StartCoroutine(MainMenu.Reveal(loading));
+        Progress.StartAccount();
         if (music != null)
         {
             music.volume = Settings.MusicVolume;
@@ -320,8 +324,18 @@ public class GameManager : MonoBehaviour
     // The app went to the background (call, home button...): pause the match
     void OnApplicationPause(bool paused)
     {
+        if (paused) Progress.UploadIfDirty();
         if (paused && !pausePanel.activeSelf) Pause();
     }
+
+#if !UNITY_EDITOR
+    // Phone gestures that don't close the app still take its focus: the
+    // notification shade, the app-switch swipe, a system dialog. Pause then too.
+    void OnApplicationFocus(bool hasFocus)
+    {
+        if (!hasFocus && !pausePanel.activeSelf) Pause();
+    }
+#endif
 
     public void Resume()
     {
@@ -345,8 +359,7 @@ public class GameManager : MonoBehaviour
 
     public void ShowMenu()
     {
-        Time.timeScale = 1f;
-        SceneManager.LoadScene(menuScene);
+        StartCoroutine(MainMenu.LoadScene(loading, menuScene));
     }
 
     // ================================================================ scoring

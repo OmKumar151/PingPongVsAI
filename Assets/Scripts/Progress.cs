@@ -1,28 +1,40 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+
+#if UNITY_ANDROID
+using GooglePlayGames;
+using GooglePlayGames.BasicApi;
+using GooglePlayGames.BasicApi.SavedGame;
+using GooglePlayGames.OurUtils;
+#endif
 
 // The player's saved progress: coins, owned/equipped skins and themes,
-// achievements, stats and best scores. Stored on the device (PlayerPrefs).
+// achievements, stats and best scores. Stored on the device (PlayerPrefs),
+// and in the player's Google Play Games account once signed in (see the
+// "account + cloud save" section at the bottom). Every write goes through
+// SetI / SetS / SetF so the cloud copy knows something changed.
 public static class Progress
 {
     public static int Coins
     {
         get => PlayerPrefs.GetInt("coins", 0);
-        private set => PlayerPrefs.SetInt("coins", value);
+        private set => SetI("coins", value);
     }
 
     public static int TotalEarned
     {
         get => PlayerPrefs.GetInt("coins_total", 0);
-        private set => PlayerPrefs.SetInt("coins_total", value);
+        private set => SetI("coins_total", value);
     }
 
     public static int MatchesPlayed
     {
         get => PlayerPrefs.GetInt("matches", 0);
-        private set => PlayerPrefs.SetInt("matches", value);
+        private set => SetI("matches", value);
     }
 
     public static void AddCoins(int amount)
@@ -56,7 +68,11 @@ public static class Progress
 
     public static void Give(Cosmetic c)
     {
-        PlayerPrefs.SetInt("own_" + c.id, 1);
+        SetI("own_" + c.id, 1);
+        // Also listed by id, so the cloud save can carry purchases.
+        string owned = PlayerPrefs.GetString("own_list", "");
+        if (("," + owned + ",").IndexOf("," + c.id + ",") < 0)
+            SetS("own_list", owned == "" ? c.id : owned + "," + c.id);
         PlayerPrefs.Save();
     }
 
@@ -64,7 +80,7 @@ public static class Progress
 
     public static void Equip(Cosmetic c)
     {
-        PlayerPrefs.SetString("equip_" + c.kind, c.id);
+        SetS("equip_" + c.kind, c.id);
         PlayerPrefs.Save();
     }
 
@@ -84,7 +100,7 @@ public static class Progress
     public static bool UnlockAchievement(string id)
     {
         if (HasAchievement(id)) return false;
-        PlayerPrefs.SetInt("ach_" + id, 1);
+        SetI("ach_" + id, 1);
         PlayerPrefs.Save();
         return true;
     }
@@ -92,8 +108,8 @@ public static class Progress
     // ---------------------------------------------------------------- stats
 
     static int GetInt(string key) => PlayerPrefs.GetInt(key, 0);
-    static void AddInt(string key, int amount = 1) => PlayerPrefs.SetInt(key, GetInt(key) + amount);
-    static void MaxInt(string key, int value) { if (value > GetInt(key)) PlayerPrefs.SetInt(key, value); }
+    static void AddInt(string key, int amount = 1) => SetI(key, GetInt(key) + amount);
+    static void MaxInt(string key, int value) { if (value > GetInt(key)) SetI(key, value); }
 
     public static int CpuWins => GetInt("wins_cpu");
     public static int CpuWinsOn(int difficulty) => GetInt("wins_d" + difficulty);
@@ -108,7 +124,7 @@ public static class Progress
             AddInt("wins_cpu");
             if (difficulty >= 0) AddInt("wins_d" + difficulty); // -1 = tournament (its own rivals)
             float best = PlayerPrefs.GetFloat("fastest_win", 0f);
-            if (best <= 0f || seconds < best) PlayerPrefs.SetFloat("fastest_win", seconds);
+            if (best <= 0f || seconds < best) SetF("fastest_win", seconds);
         }
         else AddInt("losses_cpu");
         AddInt("goals_for", goalsFor);
@@ -122,7 +138,7 @@ public static class Progress
 
     public static void RecordTournament(int roundsWon, bool champion)
     {
-        PlayerPrefs.SetInt("tourn_played", 1);
+        SetI("tourn_played", 1);
         MaxInt("tourn_best", roundsWon);
         if (champion) AddInt("tourn_wins");
         PlayerPrefs.Save();
@@ -196,9 +212,9 @@ public static class Progress
         if (!DailyAvailable) return 0;
         bool continues = PlayerPrefs.GetString("daily_last", "") == Yesterday;
         int streak = continues ? GetInt("daily_streak") + 1 : 1;
-        PlayerPrefs.SetInt("daily_streak", streak);
+        SetI("daily_streak", streak);
         MaxInt("daily_best", streak);
-        PlayerPrefs.SetString("daily_last", Today);
+        SetS("daily_last", Today);
 
         int coins = DailyRewards[Mathf.Min(streak, DailyRewards.Length) - 1];
         AddCoins(coins); // also saves
@@ -266,7 +282,7 @@ public static class Progress
         var lines = new List<string>();
         foreach (BestScore b in list)
             lines.Add(b.name + "\t" + b.cpuPoints + "\t" + b.seconds.ToString("0.00", CultureInfo.InvariantCulture));
-        PlayerPrefs.SetString(BestKey(difficulty, points), string.Join("\n", lines));
+        SetS(BestKey(difficulty, points), string.Join("\n", lines));
         PlayerPrefs.Save();
         return place + 1;
     }
@@ -275,7 +291,7 @@ public static class Progress
     public static string PlayerName
     {
         get => PlayerPrefs.GetString("player_name", "");
-        set { PlayerPrefs.SetString("player_name", CleanName(value)); PlayerPrefs.Save(); }
+        set { SetS("player_name", CleanName(value)); PlayerPrefs.Save(); }
     }
 
     // One line, no text-formatting tags, at most 12 characters
@@ -295,4 +311,340 @@ public static class Progress
         int tenths = Mathf.FloorToInt(Mathf.Max(0f, seconds) * 10f);
         return (tenths / 600).ToString("00") + ":" + (tenths % 600 / 10).ToString("00") + "." + (tenths % 10);
     }
+
+    // ---------------------------------------------------------------- write helpers
+
+    static void SetI(string key, int value) { PlayerPrefs.SetInt(key, value); Touch(); }
+    static void SetS(string key, string value) { PlayerPrefs.SetString(key, value); Touch(); }
+    static void SetF(string key, float value) { PlayerPrefs.SetFloat(key, value); Touch(); }
+
+    // ---------------------------------------------------------------- profile
+
+    // Avatar id meaning "use the Google Play profile picture"
+    public const string GoogleAvatar = "google";
+
+    public static event System.Action AvatarChanged;
+
+    // The chosen avatar: a badge id (see the Profile window) or GoogleAvatar.
+    // Empty = the first badge.
+    public static string Avatar
+    {
+        get => PlayerPrefs.GetString("profile_avatar", "");
+        set
+        {
+            if (value == Avatar) return;
+            SetS("profile_avatar", value ?? "");
+            PlayerPrefs.Save();
+            AvatarChanged?.Invoke();
+        }
+    }
+
+    // ---------------------------------------------------------------- account + cloud save
+    // Signs in with Google Play Games when the game starts (Android, once the
+    // game is set up in Window > Google Play Games > Setup). Progress is kept
+    // in Play Games "Saved Games", so it follows the Google account to a new
+    // phone or a reinstall. Without a sign-in the game plays as a guest.
+    // Settings (volume, difficulty...) stay on the phone.
+
+    public static event System.Action AccountChanged;
+    // A newer save arrived from the cloud; the main menu applies it
+    // (ApplyCloudSave) and reloads, so a match is never interrupted.
+    public static event System.Action CloudSaveArrived;
+
+    public static bool IsSignedIn { get; private set; }
+    public static string AccountName { get; private set; } = "";
+    // Google Play profile picture; null until it has downloaded
+    public static Texture2D Photo { get; private set; }
+
+    // Set by CosmeticApplier, so every shop item's "owned" flag can be saved
+    public static CosmeticCatalog Catalog;
+
+    const string SaveName = "paddleclash_progress";
+    const string ModifiedKey = "save_modified";
+    // Not uploaded: whether THIS phone has synced with the cloud at least once
+    const string SyncedOnceKey = "cloud_synced_once";
+
+    static bool started, cloudBusy, dirty;
+    static string pendingImport;
+
+    static void Touch()
+    {
+        PlayerPrefs.SetString(ModifiedKey, System.DateTime.UtcNow.Ticks.ToString());
+        dirty = true;
+    }
+
+    public static long LastModified =>
+        long.TryParse(PlayerPrefs.GetString(ModifiedKey, "0"), out long v) ? v : 0;
+
+    // True on an Android phone once Play Games is set up for this game
+    public static bool AccountsAvailable
+    {
+        get
+        {
+#if UNITY_ANDROID
+            if (Application.platform != RuntimePlatform.Android) return false;
+            PlayGamesSettings settings = PlayGamesSettings.LoadInstance();
+            return settings != null && !string.IsNullOrEmpty(settings.AppId);
+#else
+            return false;
+#endif
+        }
+    }
+
+    // Called by the MainMenu and GameManager when their scene starts; only
+    // the first call does anything.
+    public static void StartAccount()
+    {
+        if (started) return;
+        started = true;
+        SceneManager.sceneLoaded += (scene, mode) => UploadIfDirty();
+        if (!AccountsAvailable) return;
+#if UNITY_ANDROID
+        PlayGamesHelperObject.CreateObject();
+        PlayGamesHelperObject.AddPauseCallback(paused => { if (paused) UploadIfDirty(); });
+        PlayGamesPlatform.Activate();
+        PlayGamesPlatform.Instance.Authenticate(OnAuthenticated);
+#endif
+    }
+
+    // SIGN IN button: after the automatic sign-in failed or was cancelled
+    public static void SignIn()
+    {
+        if (IsSignedIn || !AccountsAvailable) return;
+#if UNITY_ANDROID
+        PlayGamesPlatform.Instance.ManuallyAuthenticate(OnAuthenticated);
+#endif
+    }
+
+    // Replaces this phone's progress with the newer cloud copy, if one is
+    // waiting. Returns true when it did (the caller reloads its scene).
+    public static bool ApplyCloudSave()
+    {
+        if (pendingImport == null) return false;
+        string json = pendingImport;
+        pendingImport = null;
+        if (!Import(json)) return false;
+        dirty = false;
+        return true;
+    }
+
+    public static void UploadIfDirty()
+    {
+        if (dirty && IsSignedIn && PlayerPrefs.GetInt(SyncedOnceKey, 0) == 1) Upload();
+    }
+
+    static void MarkSynced()
+    {
+        PlayerPrefs.SetInt(SyncedOnceKey, 1);
+        PlayerPrefs.Save();
+    }
+
+    // ---- what is saved
+
+    static readonly string[] FixedIntKeys =
+    {
+        "coins", "coins_total", "matches", "wins_cpu", "wins_d0", "wins_d1", "wins_d2", "losses_cpu",
+        "goals_for", "goals_against", "matches_mp", "best_rally", "powerups",
+        "tourn_played", "tourn_best", "tourn_wins", "daily_streak", "daily_best",
+    };
+
+    static List<string> IntKeys()
+    {
+        var keys = new List<string>(FixedIntKeys);
+        foreach (Achievements.Info a in Achievements.All) keys.Add("ach_" + a.id);
+
+        var owned = new HashSet<string>(PlayerPrefs.GetString("own_list", "")
+            .Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries));
+        if (Catalog != null)
+            foreach (Cosmetic.Kind kind in System.Enum.GetValues(typeof(Cosmetic.Kind)))
+                foreach (Cosmetic c in Catalog.All(kind))
+                    if (c != null) owned.Add(c.id);
+        foreach (string id in owned) keys.Add("own_" + id);
+        return keys;
+    }
+
+    static List<string> StringKeys()
+    {
+        var keys = new List<string> { "daily_last", "player_name", "profile_avatar", "own_list" };
+        foreach (Cosmetic.Kind kind in System.Enum.GetValues(typeof(Cosmetic.Kind))) keys.Add("equip_" + kind);
+        for (int d = 0; d < Settings.DifficultyNames.Length; d++)
+            foreach (int points in Settings.PointOptions) keys.Add(BestKey(d, points));
+        return keys;
+    }
+
+    [System.Serializable]
+    class CloudData
+    {
+        public long modified;
+        public List<string> intKeys = new List<string>();
+        public List<int> intValues = new List<int>();
+        public List<string> stringKeys = new List<string>();
+        public List<string> stringValues = new List<string>();
+        public float fastestWin;
+    }
+
+    // Everything saved (only keys that were ever written), as JSON
+    public static string Export()
+    {
+        var data = new CloudData { modified = LastModified, fastestWin = PlayerPrefs.GetFloat("fastest_win", 0f) };
+        foreach (string key in IntKeys())
+            if (PlayerPrefs.HasKey(key)) { data.intKeys.Add(key); data.intValues.Add(PlayerPrefs.GetInt(key)); }
+        foreach (string key in StringKeys())
+            if (PlayerPrefs.HasKey(key)) { data.stringKeys.Add(key); data.stringValues.Add(PlayerPrefs.GetString(key)); }
+        return JsonUtility.ToJson(data);
+    }
+
+    static CloudData Parse(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try { return JsonUtility.FromJson<CloudData>(json); }
+        catch (System.Exception) { return null; }
+    }
+
+    public static bool Import(string json)
+    {
+        CloudData data = Parse(json);
+        if (data == null || data.intKeys == null || data.intValues == null) return false;
+
+        // Only our own progress keys are accepted
+        var ints = new HashSet<string>(IntKeys());
+        var strings = new HashSet<string>(StringKeys());
+        for (int i = 0; i < data.intKeys.Count && i < data.intValues.Count; i++)
+            if (ints.Contains(data.intKeys[i]) || data.intKeys[i].StartsWith("own_"))
+                PlayerPrefs.SetInt(data.intKeys[i], data.intValues[i]);
+        if (data.stringKeys != null && data.stringValues != null)
+            for (int i = 0; i < data.stringKeys.Count && i < data.stringValues.Count; i++)
+                if (strings.Contains(data.stringKeys[i]))
+                    PlayerPrefs.SetString(data.stringKeys[i], data.stringValues[i] ?? "");
+        if (data.fastestWin > 0f) PlayerPrefs.SetFloat("fastest_win", data.fastestWin);
+
+        PlayerPrefs.SetString(ModifiedKey, data.modified.ToString());
+        PlayerPrefs.Save();
+        AvatarChanged?.Invoke();
+        return true;
+    }
+
+#if UNITY_ANDROID
+    static void OnAuthenticated(SignInStatus status)
+    {
+        IsSignedIn = status == SignInStatus.Success;
+        if (IsSignedIn)
+        {
+            AccountName = PlayGamesPlatform.Instance.GetUserDisplayName() ?? "";
+            PlayGamesHelperObject.RunCoroutine(LoadPhoto());
+            Download();
+        }
+        AccountChanged?.Invoke();
+    }
+
+    // The profile picture downloads after sign-in; wait for it (up to 20 s)
+    static IEnumerator LoadPhoto()
+    {
+        for (float t = 0f; t < 20f; t += Time.unscaledDeltaTime)
+        {
+            Texture2D image = PlayGamesPlatform.Instance.localUser.image;
+            if (image != null)
+            {
+                // A black texture means the download failed
+                if (image != Texture2D.blackTexture)
+                {
+                    Photo = image;
+                    AccountChanged?.Invoke();
+                }
+                yield break;
+            }
+            yield return null;
+        }
+    }
+
+    static ISavedGameClient Client => PlayGamesPlatform.Instance.SavedGame;
+
+    static void OpenSave(System.Action<ISavedGameMetadata> onOpened)
+    {
+        if (cloudBusy) return;
+        cloudBusy = true;
+        Client.OpenWithAutomaticConflictResolution(SaveName, DataSource.ReadNetworkOnly,
+            ConflictResolutionStrategy.UseMostRecentlySaved, (status, metadata) =>
+            {
+                if (status != SavedGameRequestStatus.Success)
+                {
+                    cloudBusy = false;
+                    Debug.LogWarning("Progress: opening the cloud save failed: " + status);
+                    return;
+                }
+                onOpened(metadata);
+            });
+    }
+
+    static void Download()
+    {
+        OpenSave(metadata => Client.ReadBinaryData(metadata, (status, data) =>
+        {
+            cloudBusy = false;
+            if (status != SavedGameRequestStatus.Success)
+            {
+                Debug.LogWarning("Progress: reading the cloud save failed: " + status);
+                return;
+            }
+            OnCloudDataRead(data);
+        }));
+    }
+
+    static void OnCloudDataRead(byte[] data)
+    {
+        bool syncedBefore = PlayerPrefs.GetInt(SyncedOnceKey, 0) == 1;
+
+        // Nothing in the cloud yet: this phone's progress becomes the cloud save
+        if (data == null || data.Length == 0)
+        {
+            MarkSynced();
+            Upload();
+            return;
+        }
+
+        string json = Encoding.UTF8.GetString(data);
+        CloudData cloud = Parse(json);
+        long cloudTime = cloud != null ? cloud.modified : 0;
+
+        // First sync on this phone (e.g. a reinstall): the cloud always wins.
+        // After that, whichever copy changed last wins.
+        bool useCloud = !syncedBefore || cloudTime > LastModified;
+        MarkSynced();
+
+        if (!useCloud)
+        {
+            if (LastModified > cloudTime) Upload();
+            return;
+        }
+
+        pendingImport = json;
+        CloudSaveArrived?.Invoke();
+    }
+
+    static void Upload()
+    {
+        // Another cloud request is running: stay dirty, retry on the next pause or scene change
+        if (cloudBusy) return;
+        dirty = false;
+        byte[] data = Encoding.UTF8.GetBytes(Export());
+
+        OpenSave(metadata =>
+        {
+            SavedGameMetadataUpdate update = new SavedGameMetadataUpdate.Builder()
+                .WithUpdatedDescription("Paddle Clash progress")
+                .Build();
+            Client.CommitUpdate(metadata, update, data, (status, _) =>
+            {
+                cloudBusy = false;
+                if (status != SavedGameRequestStatus.Success)
+                {
+                    dirty = true;
+                    Debug.LogWarning("Progress: uploading the cloud save failed: " + status);
+                }
+            });
+        });
+    }
+#else
+    static void Upload() { dirty = false; }
+#endif
 }

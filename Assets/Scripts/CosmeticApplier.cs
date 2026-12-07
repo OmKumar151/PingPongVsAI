@@ -37,6 +37,9 @@ public class CosmeticApplier : MonoBehaviour
 
     void Awake()
     {
+        // The cloud save lists every shop item's "owned" flag from here
+        if (catalog != null) Progress.Catalog = catalog;
+
         // Remember the round ball, for ball skins without a shape of their own
         if (ball != null && ball.body != null) defaultBall = ball.body.sprite;
         else if (ballSprite != null) defaultBall = ballSprite.sprite;
