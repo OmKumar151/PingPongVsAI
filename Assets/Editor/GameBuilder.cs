@@ -351,20 +351,21 @@ public static partial class GameBuilder
         // ---- Game over
         RectTransform over = Panel("Game Over", canvas, Dim);
         gm.gameOverPanel = over.gameObject;
-        // Top to bottom: winner, coins won, achievements, then the two buttons
-        // side by side, with clear gaps so nothing touches.
-        RectTransform oBox = Box(over, new Vector2(900f, 800f), Pink);
-        gm.winnerText = MakeText(oBox, "Winner", "BLUE WINS!", 100, Blue, new Vector2(0f, 270f), new Vector2(840f, 140f));
-        gm.rewardCoins = CoinCounter(oBox, "Coins Won", new Vector2(0f, 140f), true, gm.sfx);
-        gm.rewardText = MakeText(oBox, "Achievements", "", 34, Gold, new Vector2(0f, -5f), new Vector2(780f, 170f));
+        // Top to bottom: winner, coins won, achievements, the coach tip, then the
+        // two buttons side by side, with clear gaps so nothing touches.
+        RectTransform oBox = Box(over, new Vector2(900f, 960f), Pink);
+        gm.winnerText = MakeText(oBox, "Winner", "BLUE WINS!", 100, Blue, new Vector2(0f, 350f), new Vector2(840f, 140f));
+        gm.rewardCoins = CoinCounter(oBox, "Coins Won", new Vector2(0f, 220f), true, gm.sfx);
+        gm.rewardText = MakeText(oBox, "Achievements", "", 34, Gold, new Vector2(0f, 85f), new Vector2(780f, 150f));
         gm.rewardText.textWrappingMode = TextWrappingModes.Normal;
         gm.rewardText.enableAutoSizing = true; // several achievements shrink to fit
         gm.rewardText.fontSizeMin = 22f;
         gm.rewardText.fontSizeMax = 34f;
         gm.rewardText.lineSpacing = 8f;
         gm.rewardText.overflowMode = TextOverflowModes.Ellipsis;
-        Button again = MakeButton(oBox, "Play Again", "PLAY AGAIN", Green, new Vector2(-205f, -270f), new Vector2(380f, 120f));
-        Button toMenu = MakeButton(oBox, "Menu", "MENU", Pink, new Vector2(205f, -270f), new Vector2(380f, 120f));
+        BuildCoachTip(gm, oBox);
+        Button again = MakeButton(oBox, "Play Again", "PLAY AGAIN", Green, new Vector2(-205f, -350f), new Vector2(380f, 120f));
+        Button toMenu = MakeButton(oBox, "Menu", "MENU", Pink, new Vector2(205f, -350f), new Vector2(380f, 120f));
         again.GetComponentInChildren<TMP_Text>().fontSize = 52;
         gm.playAgainLabel = again.GetComponentInChildren<TMP_Text>();
         toMenu.GetComponentInChildren<TMP_Text>().fontSize = 52;
@@ -646,6 +647,66 @@ public static partial class GameBuilder
         TMP_Text t = b.GetComponentInChildren<TMP_Text>();
         t.fontSize = 50;
         return t;
+    }
+
+    // Game-over "Coach" strip: a tip on the left, an optional one-tap fix
+    // (TRY EASY, FIRST TO 3...) on the right. GameManager.Coach fills it in.
+    static void BuildCoachTip(GameManager gm, RectTransform oBox)
+    {
+        RectTransform strip = new GameObject("Coach Tip", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+        strip.SetParent(oBox, false);
+        strip.anchoredPosition = new Vector2(0f, -110f);
+        strip.sizeDelta = new Vector2(820f, 180f);
+        Image bg = strip.GetComponent<Image>();
+        bg.sprite = sPanel;
+        bg.type = Image.Type.Sliced;
+        bg.color = ScreenColor;
+        bg.raycastTarget = false;
+        gm.coachTip = strip.gameObject;
+
+        Image rim = new GameObject("Border", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        rim.transform.SetParent(strip, false);
+        rim.rectTransform.anchorMin = Vector2.zero;
+        rim.rectTransform.anchorMax = Vector2.one;
+        rim.rectTransform.offsetMin = rim.rectTransform.offsetMax = Vector2.zero;
+        rim.sprite = sPanelOutline;
+        rim.type = Image.Type.Sliced;
+        rim.color = Gold;
+        rim.raycastTarget = false;
+
+        TMP_Text title = MakeText(strip, "Title", "COACH", 26, Gold, Vector2.zero, new Vector2(200f, 36f));
+        title.rectTransform.anchorMin = title.rectTransform.anchorMax = new Vector2(0f, 1f);
+        title.rectTransform.pivot = new Vector2(0f, 1f);
+        title.rectTransform.anchoredPosition = new Vector2(24f, -12f);
+        title.alignment = TextAlignmentOptions.Left;
+        title.raycastTarget = false;
+
+        // Text fills the strip under the title; GameManager trims the right edge when the button shows
+        gm.coachText = MakeText(strip, "Tip", "Try EASY to build your skills.", 30, Color.white, Vector2.zero, Vector2.zero);
+        RectTransform tr = gm.coachText.rectTransform;
+        tr.anchorMin = Vector2.zero;
+        tr.anchorMax = Vector2.one;
+        tr.offsetMin = new Vector2(24f, 12f);
+        tr.offsetMax = new Vector2(-300f, -46f);
+        gm.coachText.alignment = TextAlignmentOptions.MidlineLeft;
+        gm.coachText.textWrappingMode = TextWrappingModes.Normal;
+        gm.coachText.enableAutoSizing = true;
+        gm.coachText.fontSizeMin = 20f;
+        gm.coachText.fontSizeMax = 30f;
+        gm.coachText.fontStyle = FontStyles.Normal;
+        gm.coachText.raycastTarget = false;
+
+        gm.coachButton = MakeButton(strip, "Coach Button", "TRY EASY", Blue, Vector2.zero, new Vector2(250f, 100f));
+        RectTransform br = gm.coachButton.GetComponent<RectTransform>();
+        br.anchorMin = br.anchorMax = new Vector2(1f, 0.5f);
+        br.pivot = new Vector2(1f, 0.5f);
+        br.anchoredPosition = new Vector2(-20f, 0f);
+        gm.coachButtonLabel = gm.coachButton.GetComponentInChildren<TMP_Text>();
+        gm.coachButtonLabel.enableAutoSizing = true;
+        gm.coachButtonLabel.fontSizeMin = 24f;
+        gm.coachButtonLabel.fontSizeMax = 40f;
+        UnityEventTools.AddPersistentListener(gm.coachButton.onClick, gm.CoachButton);
+        strip.gameObject.SetActive(false);
     }
 
     static Button SmallButton(Transform parent, string name, string label, Color color, Vector2 pos)

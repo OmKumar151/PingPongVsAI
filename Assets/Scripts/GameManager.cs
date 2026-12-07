@@ -103,6 +103,26 @@ public class GameManager : MonoBehaviour
     [Tooltip("Counts up the coins won, on the game-over screen")]
     public CoinCounter rewardCoins;
 
+    [Header("Coach (game-over tips)")]
+    [Tooltip("Tip strip on the game-over screen. Hidden when there is nothing to say")]
+    public GameObject coachTip;
+    public TMP_Text coachText;
+    [Tooltip("One-tap fix for the tip, e.g. TRY EASY. Hidden for tips that are only advice")]
+    public Button coachButton;
+    public TMP_Text coachButtonLabel;
+    [Tooltip("Losses in a row (vs the CPU) before the coach suggests an easier difficulty")]
+    public int lossesBeforeEasier = 2;
+    [Tooltip("Wins in a row before the coach suggests a harder difficulty")]
+    public int winsBeforeHarder = 2;
+    [Tooltip("Gameplay advice, shown one at a time after losses on the easiest setting")]
+    [TextArea] public string[] playTips =
+    {
+        "Hit the ball with the <color=#FAC233>EDGE</color> of your paddle to send it at a steep angle.",
+        "Drift back to the <color=#FAC233>MIDDLE</color> after each hit, so every shot is in reach.",
+        "Watch the ball, not your paddle. Move early, then make small corrections.",
+        "Long rallies speed the ball up. Angle shots away from the CPU to end them sooner.",
+    };
+
     [Header("Best scores (beating the CPU)")]
     [Tooltip("Match clock on the HUD, 1 Player only")]
     public TMP_Text timerLabel;
@@ -153,6 +173,7 @@ public class GameManager : MonoBehaviour
     bool nextRound;              // tournament: PLAY AGAIN moves on to the next rival
     Color cpuColor;
     float normalSpeedUp;
+    System.Action coachAction;   // what the coach button does (null = advice only)
 
     // Playing against the computer: 1 Player or a tournament match
     bool VsCpu => mode == Mode.OnePlayer || mode == Mode.Tournament;
@@ -469,6 +490,7 @@ public class GameManager : MonoBehaviour
         if (playAgainLabel != null) playAgainLabel.text = again;
         int coinsBefore = Progress.Coins;
         rewardText.text = GiveRewards(winner);
+        Coach(cpuWin);
 
         gameOverPanel.SetActive(true);
         if (rewardCoins != null) rewardCoins.CountFrom(coinsBefore);
@@ -516,6 +538,95 @@ public class GameManager : MonoBehaviour
     {
         Play(clickSound);
         bestTimePanel.SetActive(false);
+    }
+
+    // ================================================================ coach
+
+    // Picks one tip for the game-over screen from how the player is doing vs the CPU:
+    // losing a lot -> an easier difficulty (or shorter matches), winning easily ->
+    // a harder one, otherwise a gameplay tip. Multiplayer matches get no tip.
+    void Coach(bool won)
+    {
+        if (coachTip == null) return;
+        string tip = null;
+        string button = null;
+        coachAction = null;
+
+        int d = Settings.Difficulty;
+        int myGoals = versusGoals[1].conceded, cpuGoals = versusGoals[0].conceded;
+
+        if (mode == Mode.OnePlayer)
+        {
+            // Streak: +N = N wins in a row, -N = N losses in a row
+            int streak = PlayerPrefs.GetInt("coach_streak", 0);
+            streak = won ? Mathf.Max(streak, 0) + 1 : Mathf.Min(streak, 0) - 1;
+            PlayerPrefs.SetInt("coach_streak", streak);
+            int losses = -streak, wins = streak;
+            bool shutOut = !won && myGoals == 0;           // didn't score at all
+            bool cruised = won && cpuGoals <= limit / 3;   // won by a mile
+
+            if (!won && d > 0 && (losses >= lossesBeforeEasier || shutOut))
+            {
+                string easier = Settings.DifficultyNames[d - 1];
+                tip = (losses >= 2 ? losses + " losses in a row. " : "Tough match! ")
+                    + "The CPU on <color=#FAC233>" + Settings.DifficultyNames[d] + "</color> is fierce. Try <color=#FAC233>" + easier + "</color> to build your skills.";
+                button = "TRY " + easier;
+                coachAction = () => SetDifficulty(d - 1);
+            }
+            else if (!won && Settings.PointsIndex > 1 && losses >= lossesBeforeEasier)
+            {
+                tip = "Long matches are tiring. Try <color=#FAC233>FIRST TO " + Settings.PointOptions[0] + "</color> for quick games while you practise.";
+                button = "FIRST TO " + Settings.PointOptions[0];
+                coachAction = () => { Settings.PointsIndex = 0; PlayerPrefs.SetInt("coach_streak", 0); };
+            }
+            else if (!won && Settings.Abilities && losses >= 1 && Random.value < 0.4f)
+                tip = "Grab the <color=#45B866>GREEN</color> power-ups and keep away from the <color=#E64D4D>RED</color> ones.";
+            else if (!won && playTips != null && playTips.Length > 0)
+                tip = "TIP: " + playTips[Mathf.Abs(losses - 1) % playTips.Length];
+            else if (won && d < 2 && (wins >= winsBeforeHarder || cruised))
+            {
+                string harder = Settings.DifficultyNames[d + 1];
+                tip = (wins >= 2 ? wins + " wins in a row! " : "Easy win! ")
+                    + "Ready for a challenge? Try <color=#FAC233>" + harder + "</color> for more coins.";
+                button = "TRY " + harder;
+                coachAction = () => SetDifficulty(d + 1);
+            }
+            else if (won && d == 2 && wins >= winsBeforeHarder)
+                tip = "You've mastered HARD! Take on the <color=#FAC233>TOURNAMENT</color> from the mode screen.";
+        }
+        else if (mode == Mode.Tournament && !won)
+        {
+            tip = TournamentRound == 0
+                ? "Warm up in <color=#FAC233>1 PLAYER</color> first, then come back for the tournament."
+                : "Each rival plays differently. Practise on <color=#FAC233>HARD</color> in 1 PLAYER to get ready for them.";
+        }
+
+        coachTip.SetActive(tip != null);
+        if (tip == null) return;
+        coachText.text = tip;
+        bool hasButton = coachAction != null && coachButton != null;
+        if (coachButton != null) coachButton.gameObject.SetActive(hasButton);
+        if (hasButton && coachButtonLabel != null) coachButtonLabel.text = button;
+        // Without a button the tip uses the full width of the strip
+        RectTransform rt = coachText.rectTransform;
+        rt.offsetMax = new Vector2(hasButton ? -coachButton.GetComponent<RectTransform>().sizeDelta.x - 40f : -24f, rt.offsetMax.y);
+    }
+
+    void SetDifficulty(int d)
+    {
+        Settings.Difficulty = d;
+        PlayerPrefs.SetInt("coach_streak", 0); // a fresh start on the new difficulty
+    }
+
+    // Coach button: apply the suggested change, then play straight away with it
+    public void CoachButton()
+    {
+        Play(clickSound);
+        System.Action action = coachAction;
+        coachAction = null;
+        action?.Invoke();
+        PlayerPrefs.Save();
+        StartMode((int)mode); // re-reads the difficulty and points to win
     }
 
     // Coins + achievements at the end of a match. Returns the text to show.
