@@ -12,6 +12,10 @@ public class MainMenu : MonoBehaviour
     // Read by GameManager when the Game scene starts
     public static GameManager.Mode SelectedMode = GameManager.Mode.OnePlayer;
 
+    // Coach: a game-over tip can send the player here to change a setting
+    public enum Guide { None, Difficulty, Points }
+    public static Guide PendingGuide;
+
     public string gameScene = "Game";
     public GameObject homePanel;
     public GameObject modesPanel;
@@ -98,6 +102,15 @@ public class MainMenu : MonoBehaviour
     }
 
     [Header("Audio")]
+    [Header("Device guide (mode select)")]
+    [Tooltip("Line under SELECT MODE saying which modes suit this device")]
+    public TMP_Text deviceLabel;
+    [Tooltip("Pop-up when a big-screen mode (2 vs 2, 4 Players) is picked on a phone")]
+    public GameObject deviceTipPanel;
+    public TMP_Text deviceTipText;
+    [Tooltip("Screens at least this many inches across count as a tablet")]
+    public float tabletInches = 7f;
+
     public AudioSource music;
     public AudioSource sfx;
     public AudioClip clickSound;
@@ -136,7 +149,39 @@ public class MainMenu : MonoBehaviour
         }
         RefreshProfile();
         TakeCloudSave();
+
+        if (deviceTipPanel != null) deviceTipPanel.SetActive(false);
+        if (deviceLabel != null)
+            deviceLabel.text = IsTablet
+                ? "This screen: <color=#FAC233>TABLET</color>  ·  great for every mode, even 4 PLAYERS"
+                : "This screen: <color=#FAC233>PHONE</color>  ·  best for 1 PLAYER, 2 PLAYERS and TOURNAMENT";
+
+        // Sent here by the coach after a match: open Settings pointing at the row to change
+        if (PendingGuide != Guide.None && settings != null)
+        {
+            settings.OpenGuided(PendingGuide);
+            PendingGuide = Guide.None;
+        }
     }
+
+    // Tablet-sized screen? Uses the physical size when the device reports its dpi,
+    // otherwise the shape (tablets are squarer than phones).
+    bool IsTablet
+    {
+        get
+        {
+            float w = Screen.width, h = Screen.height;
+            if (Screen.dpi > 0f)
+                return Mathf.Sqrt(w * w + h * h) / Screen.dpi >= tabletInches;
+            return Mathf.Max(w, h) / Mathf.Max(1f, Mathf.Min(w, h)) < 1.7f;
+        }
+    }
+
+    // 2 vs 2 and 4 Players put 4 hands on the screen
+    static bool NeedsBigScreen(int mode) =>
+        mode == (int)GameManager.Mode.TwoVsTwo || mode == (int)GameManager.Mode.FourPlayers;
+
+    int pendingMode = -1;
 
     void OnDestroy()
     {
@@ -162,6 +207,7 @@ public class MainMenu : MonoBehaviour
     {
         if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
         if (dailyPanel != null && dailyPanel.activeSelf) ClaimDaily();
+        else if (deviceTipPanel != null && deviceTipPanel.activeSelf) DeviceTipBack();
         else if (profilePanel != null && profilePanel.activeSelf) CloseProfile();
         else if (statsPanel != null && statsPanel.activeSelf) CloseStats();
         else if (bestPanel != null && bestPanel.activeSelf) CloseBestTimes();
@@ -186,6 +232,39 @@ public class MainMenu : MonoBehaviour
     }
 
     public void PlayMode(int mode)
+    {
+        // On a phone, explain once per mode that it's cramped for four players
+        if (NeedsBigScreen(mode) && !IsTablet && deviceTipPanel != null &&
+            PlayerPrefs.GetInt("device_tip_" + mode, 0) == 0)
+        {
+            Click();
+            pendingMode = mode;
+            string name = mode == (int)GameManager.Mode.FourPlayers ? "4 PLAYERS" : "2 VS 2";
+            deviceTipText.text = "<color=#FAC233>" + name + "</color> puts four players' hands on one screen, so it plays best on a "
+                               + "<color=#FAC233>TABLET</color>.\n\nOn this phone it may feel cramped. For two people, try <color=#FAC233>2 PLAYERS</color>.";
+            deviceTipPanel.SetActive(true);
+            return;
+        }
+        Launch(mode);
+    }
+
+    // PLAY ANYWAY on the device pop-up (it won't ask again for this mode)
+    public void DevicePlayAnyway()
+    {
+        if (pendingMode < 0) return;
+        PlayerPrefs.SetInt("device_tip_" + pendingMode, 1);
+        deviceTipPanel.SetActive(false);
+        Launch(pendingMode);
+    }
+
+    public void DeviceTipBack()
+    {
+        Click();
+        pendingMode = -1;
+        deviceTipPanel.SetActive(false);
+    }
+
+    void Launch(int mode)
     {
         Click();
         SelectedMode = (GameManager.Mode)mode;

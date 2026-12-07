@@ -384,6 +384,7 @@ public static partial class GameBuilder
         save.GetComponentInChildren<TMP_Text>().fontSize = 50;
         skip.GetComponentInChildren<TMP_Text>().fontSize = 50;
         UnityEventTools.AddPersistentListener(save.onClick, gm.SaveBestTime);
+        BuildCoachPopup(gm, canvas);
         UnityEventTools.AddPersistentListener(skip.onClick, gm.SkipBestTime);
 
         hud.gameObject.SetActive(false);
@@ -485,11 +486,25 @@ public static partial class GameBuilder
         };
     }
 
-    static void ModeButton(MainMenu menu, Transform parent, string title, string sub, int mode, Color color, Vector2 pos)
+    static void ModeButton(MainMenu menu, Transform parent, string title, string sub, int mode, Color color, Vector2 pos,
+                           string screenTag, bool bigScreen)
     {
         string label = title + "\n<size=55%><alpha=#AA>" + sub;
-        Button b = MakeButton(parent, title, label, color, pos, new Vector2(640f, 180f));
+        Button b = MakeButton(parent, title, label, color, pos, new Vector2(640f, 170f));
         UnityEventTools.AddIntPersistentListener(b.onClick, menu.PlayMode, mode);
+
+        // Screen tag on the button's top edge, right side: gold for big-screen modes
+        Image tag = new GameObject("Screen Tag", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        tag.transform.SetParent(b.transform, false);
+        tag.sprite = sButton;
+        tag.type = Image.Type.Sliced;
+        tag.color = bigScreen ? Gold : PanelColor;
+        tag.raycastTarget = false;
+        tag.rectTransform.anchorMin = tag.rectTransform.anchorMax = new Vector2(1f, 1f);
+        tag.rectTransform.anchoredPosition = new Vector2(-165f, 0f);
+        tag.rectTransform.sizeDelta = new Vector2(270f, 46f);
+        TMP_Text t = MakeText(tag.rectTransform, "Label", screenTag, 24, bigScreen ? DarkText : Color.white, new Vector2(0f, 2f), new Vector2(260f, 46f));
+        t.raycastTarget = false;
     }
 
     static SettingsPanel BuildSettingsPanel(Transform canvas, AudioClip click, AudioSource sfx, AudioSource music)
@@ -523,6 +538,43 @@ public static partial class GameBuilder
         UnityEventTools.AddPersistentListener(points.onClick, s.CyclePoints);
         UnityEventTools.AddPersistentListener(vibration.onClick, s.ToggleVibration);
         UnityEventTools.AddPersistentListener(back.onClick, s.Close);
+
+        // Coach pointer: sits right of the row it points at (SettingsPanel.OpenGuided moves it)
+        s.difficultyRow = (RectTransform)cpu.transform;
+        s.pointsRow = (RectTransform)points.transform;
+        RectTransform callout = new GameObject("Guide Pointer", typeof(RectTransform)).GetComponent<RectTransform>();
+        callout.SetParent(box, false);
+        callout.anchoredPosition = new Vector2(425f, 12f);
+        callout.sizeDelta = new Vector2(460f, 130f);
+        callout.pivot = new Vector2(0f, 0.5f);
+        Image arrow = new GameObject("Arrow", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        arrow.transform.SetParent(callout, false);
+        arrow.sprite = sArrow;
+        arrow.preserveAspect = true;
+        arrow.color = Gold;
+        arrow.raycastTarget = false;
+        arrow.rectTransform.anchorMin = arrow.rectTransform.anchorMax = arrow.rectTransform.pivot = new Vector2(0f, 0.5f);
+        arrow.rectTransform.sizeDelta = new Vector2(70f, 70f);
+        arrow.rectTransform.anchoredPosition = new Vector2(70f, 0f);
+        arrow.rectTransform.localEulerAngles = new Vector3(0f, 0f, 180f); // the sprite points right; this points left
+        Image bubble = new GameObject("Bubble", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        bubble.transform.SetParent(callout, false);
+        bubble.sprite = sPanel;
+        bubble.type = Image.Type.Sliced;
+        bubble.color = Gold;
+        bubble.raycastTarget = false;
+        bubble.rectTransform.anchorMin = bubble.rectTransform.anchorMax = bubble.rectTransform.pivot = new Vector2(0f, 0.5f);
+        bubble.rectTransform.anchoredPosition = new Vector2(80f, 0f);
+        bubble.rectTransform.sizeDelta = new Vector2(380f, 130f);
+        s.guideText = MakeText(bubble.rectTransform, "Text", "TAP HERE to change the CPU difficulty", 32, DarkText, Vector2.zero, new Vector2(340f, 116f));
+        s.guideText.textWrappingMode = TextWrappingModes.Normal;
+        s.guideText.enableAutoSizing = true;
+        s.guideText.fontSizeMin = 22f;
+        s.guideText.fontSizeMax = 32f;
+        s.guideText.raycastTarget = false;
+        s.guideCallout = callout;
+        callout.gameObject.SetActive(false);
+        if (s.onGuideDone == null) s.onGuideDone = new UnityEngine.Events.UnityEvent();
 
         panel.gameObject.SetActive(false);
         return s;
@@ -649,8 +701,7 @@ public static partial class GameBuilder
         return t;
     }
 
-    // Game-over "Coach" strip: a tip on the left, an optional one-tap fix
-    // (TRY EASY, FIRST TO 3...) on the right. GameManager.Coach fills it in.
+    // Game-over "Coach" strip: one line of advice. GameManager.Coach fills it in.
     static void BuildCoachTip(GameManager gm, RectTransform oBox)
     {
         RectTransform strip = new GameObject("Coach Tip", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
@@ -681,13 +732,13 @@ public static partial class GameBuilder
         title.alignment = TextAlignmentOptions.Left;
         title.raycastTarget = false;
 
-        // Text fills the strip under the title; GameManager trims the right edge when the button shows
-        gm.coachText = MakeText(strip, "Tip", "Try EASY to build your skills.", 30, Color.white, Vector2.zero, Vector2.zero);
+        // Text fills the strip under the title
+        gm.coachText = MakeText(strip, "Tip", "TIP: Drift back to the MIDDLE after each hit.", 30, Color.white, Vector2.zero, Vector2.zero);
         RectTransform tr = gm.coachText.rectTransform;
         tr.anchorMin = Vector2.zero;
         tr.anchorMax = Vector2.one;
         tr.offsetMin = new Vector2(24f, 12f);
-        tr.offsetMax = new Vector2(-300f, -46f);
+        tr.offsetMax = new Vector2(-24f, -46f);
         gm.coachText.alignment = TextAlignmentOptions.MidlineLeft;
         gm.coachText.textWrappingMode = TextWrappingModes.Normal;
         gm.coachText.enableAutoSizing = true;
@@ -696,17 +747,31 @@ public static partial class GameBuilder
         gm.coachText.fontStyle = FontStyles.Normal;
         gm.coachText.raycastTarget = false;
 
-        gm.coachButton = MakeButton(strip, "Coach Button", "TRY EASY", Blue, Vector2.zero, new Vector2(250f, 100f));
-        RectTransform br = gm.coachButton.GetComponent<RectTransform>();
-        br.anchorMin = br.anchorMax = new Vector2(1f, 0.5f);
-        br.pivot = new Vector2(1f, 0.5f);
-        br.anchoredPosition = new Vector2(-20f, 0f);
-        gm.coachButtonLabel = gm.coachButton.GetComponentInChildren<TMP_Text>();
-        gm.coachButtonLabel.enableAutoSizing = true;
-        gm.coachButtonLabel.fontSizeMin = 24f;
-        gm.coachButtonLabel.fontSizeMax = 40f;
-        UnityEventTools.AddPersistentListener(gm.coachButton.onClick, gm.CoachButton);
         strip.gameObject.SetActive(false);
+    }
+
+    // Coach pop-up over the game-over window: suggests a settings change and
+    // GO TO SETTINGS takes the player to the menu with that row pointed out.
+    static void BuildCoachPopup(GameManager gm, Transform canvas)
+    {
+        RectTransform panel = Panel("Coach Popup", canvas, Dim);
+        gm.coachPopup = panel.gameObject;
+        RectTransform box = Box(panel, new Vector2(1000f, 660f), Gold);
+        gm.coachPopupTitle = MakeText(box, "Title", "NEED A HAND?", 80, Gold, new Vector2(0f, 230f), new Vector2(920f, 110f));
+        gm.coachPopupText = MakeText(box, "Message", "Go to SETTINGS and set the CPU to EASY.", 38, Color.white, new Vector2(0f, 20f), new Vector2(860f, 270f));
+        gm.coachPopupText.textWrappingMode = TextWrappingModes.Normal;
+        gm.coachPopupText.fontStyle = FontStyles.Normal;
+        gm.coachPopupText.enableAutoSizing = true;
+        gm.coachPopupText.fontSizeMin = 26f;
+        gm.coachPopupText.fontSizeMax = 38f;
+        gm.coachPopupText.lineSpacing = 6f;
+        Button go = MakeButton(box, "Go To Settings", "GO TO SETTINGS", Blue, new Vector2(-170f, -235f), new Vector2(560f, 120f));
+        Button notNow = MakeButton(box, "Not Now", "NOT NOW", Neutral, new Vector2(300f, -235f), new Vector2(300f, 120f));
+        go.GetComponentInChildren<TMP_Text>().fontSize = 50;
+        notNow.GetComponentInChildren<TMP_Text>().fontSize = 46;
+        UnityEventTools.AddPersistentListener(go.onClick, gm.CoachGoToSettings);
+        UnityEventTools.AddPersistentListener(notNow.onClick, gm.CoachNotNow);
+        panel.gameObject.SetActive(false);
     }
 
     static Button SmallButton(Transform parent, string name, string label, Color color, Vector2 pos)

@@ -104,13 +104,18 @@ public static partial class GameBuilder
         // ---- Mode select screen
         RectTransform modes = Panel("Select Mode", canvas, new Color(0.03f, 0.04f, 0.07f, 0.55f));
         RectTransform modesSafe = SafeRect(modes);
-        MakeText(modesSafe, "Header", "SELECT MODE", 100, Color.white, new Vector2(0f, 385f), new Vector2(1400f, 140f));
-        ModeButton(menu, modesSafe, "1 PLAYER", "vs CPU", 0, Blue, new Vector2(-340f, 185f));
-        ModeButton(menu, modesSafe, "2 PLAYERS", "1 vs 1", 1, Pink, new Vector2(340f, 185f));
-        ModeButton(menu, modesSafe, "2 VS 2", "doubles: top + bottom", 2, Green, new Vector2(-340f, -15f));
-        ModeButton(menu, modesSafe, "4 PLAYERS", "last one standing", 3, Orange, new Vector2(340f, -15f));
+        MakeText(modesSafe, "Header", "SELECT MODE", 90, Color.white, new Vector2(0f, 420f), new Vector2(1400f, 120f));
+        // Which modes suit this screen (MainMenu fills it in from the device size)
+        menu.deviceLabel = MakeText(modesSafe, "Device Hint", "This screen: PHONE", 32, new Color(0.75f, 0.79f, 0.86f), new Vector2(0f, 342f), new Vector2(1400f, 46f));
+        menu.deviceLabel.fontStyle = FontStyles.Normal;
+        menu.deviceLabel.raycastTarget = false;
+        // Each mode carries a tag saying which screens it suits
+        ModeButton(menu, modesSafe, "1 PLAYER", "vs CPU", 0, Blue, new Vector2(-340f, 205f), "ANY SCREEN", false);
+        ModeButton(menu, modesSafe, "2 PLAYERS", "1 vs 1", 1, Pink, new Vector2(340f, 205f), "PHONE OR TABLET", false);
+        ModeButton(menu, modesSafe, "2 VS 2", "doubles: top + bottom", 2, Green, new Vector2(-340f, 0f), "BEST ON TABLET", true);
+        ModeButton(menu, modesSafe, "4 PLAYERS", "last one standing", 3, Orange, new Vector2(340f, 0f), "BEST ON TABLET", true);
         Button tournament = MakeButton(modesSafe, "TOURNAMENT", "TOURNAMENT\n<size=55%><alpha=#AA>beat 5 CPU rivals in a row",
-                                       Coral, new Vector2(0f, -190f), new Vector2(1320f, 140f));
+                                       Coral, new Vector2(0f, -178f), new Vector2(1320f, 130f));
         UnityEventTools.AddIntPersistentListener(tournament.onClick, menu.PlayMode, (int)GameManager.Mode.Tournament);
         Button back = SmallButton(modesSafe, "Back", "BACK", Neutral, new Vector2(-370f, -370f));
         Button abilities = MakeButton(modesSafe, "Abilities Switch", "ABILITIES: OFF", Gold, new Vector2(230f, -370f), new Vector2(640f, 130f));
@@ -133,6 +138,8 @@ public static partial class GameBuilder
         BuildStatsPanel(canvas, menu);
         BuildDailyPanel(canvas, menu);
         BuildProfilePanel(canvas, menu);
+        BuildDeviceTipPanel(canvas, menu);
+        UnityEventTools.AddPersistentListener(settings.onGuideDone, menu.ShowModes);
         UnityEventTools.AddPersistentListener(profileButton.onClick, menu.OpenProfile);
         menu.coinSound = Sound("coin");
 
@@ -154,6 +161,29 @@ public static partial class GameBuilder
         SetBuildScenes();
         AssetDatabase.SaveAssets();
         Debug.Log("Paddle Clash: built main menu scene " + MenuScenePath + ". Press Play!");
+    }
+
+    // "Best on a tablet" pop-up, shown once per mode when 2 vs 2 / 4 Players is picked on a phone
+    static void BuildDeviceTipPanel(Transform canvas, MainMenu menu)
+    {
+        RectTransform panel = Panel("Device Tip", canvas, Dim);
+        menu.deviceTipPanel = panel.gameObject;
+        RectTransform box = Box(panel, new Vector2(1000f, 640f), Orange);
+        MakeText(box, "Title", "BIGGER SCREEN?", 80, Orange, new Vector2(0f, 220f), new Vector2(920f, 110f));
+        menu.deviceTipText = MakeText(box, "Message", "This mode plays best on a TABLET.", 38, Color.white, new Vector2(0f, 15f), new Vector2(860f, 260f));
+        menu.deviceTipText.textWrappingMode = TextWrappingModes.Normal;
+        menu.deviceTipText.fontStyle = FontStyles.Normal;
+        menu.deviceTipText.enableAutoSizing = true;
+        menu.deviceTipText.fontSizeMin = 26f;
+        menu.deviceTipText.fontSizeMax = 38f;
+        menu.deviceTipText.lineSpacing = 6f;
+        Button play = MakeButton(box, "Play Anyway", "PLAY ANYWAY", Green, new Vector2(-190f, -225f), new Vector2(480f, 120f));
+        Button back = MakeButton(box, "Back", "BACK", Neutral, new Vector2(260f, -225f), new Vector2(340f, 120f));
+        play.GetComponentInChildren<TMP_Text>().fontSize = 50;
+        back.GetComponentInChildren<TMP_Text>().fontSize = 50;
+        UnityEventTools.AddPersistentListener(play.onClick, menu.DevicePlayAnyway);
+        UnityEventTools.AddPersistentListener(back.onClick, menu.DeviceTipBack);
+        panel.gameObject.SetActive(false);
     }
 
     static Button MenuButton(Transform parent, string name, string label, Color color, Vector2 pos)
