@@ -781,6 +781,25 @@ public static partial class GameBuilder
         return b;
     }
 
+    const float DesignHeight = 1080f;
+
+    // Re-anchors every centre-anchored child of a screen so it sits at the same
+    // share of the height as on the 1920x1080 design. On taller screens
+    // (tablets) the layout then spreads out evenly instead of bunching in the
+    // middle. Sizes and x positions are kept; corner-anchored items are left alone.
+    static void SpreadVertically(RectTransform screen)
+    {
+        foreach (Transform child in screen)
+        {
+            if (!(child is RectTransform rt)) continue;
+            if (rt.anchorMin != rt.anchorMax || rt.anchorMin != new Vector2(0.5f, 0.5f)) continue;
+            float y = rt.anchoredPosition.y + (0.5f - rt.pivot.y) * rt.sizeDelta.y; // centre
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f + y / DesignHeight);
+            rt.pivot = new Vector2(rt.pivot.x, 0.5f);
+            rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, 0f);
+        }
+    }
+
     // Full-size child rect that follows the screen's safe area
     static RectTransform SafeRect(Transform parent)
     {
@@ -817,6 +836,9 @@ public static partial class GameBuilder
         RectTransform rt = new GameObject("Box", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
         rt.SetParent(parent, false);
         rt.sizeDelta = size;
+        // Shrinks the window evenly if the screen is ever too small for it
+        // (split-screen, unusual shapes); never squashes or enlarges it.
+        rt.gameObject.AddComponent<FitInParent>();
         Image img = rt.GetComponent<Image>();
         img.sprite = sPanel;
         img.type = Image.Type.Sliced;

@@ -33,38 +33,19 @@ public static partial class GameBuilder
         themeGlows.Clear();
         Volume postFx = BuildPostFX(reuseExisting: true);
 
-        // ---- Backdrop: a frozen rally behind the menu, in the equipped theme + skin
+        // ---- Backdrop: only the theme's colour here. The menu used to show a frozen
+        // rally (walls, centre line, paddles, ball), but those sat under the title and
+        // buttons on many screens. The menu's own art is UI (MenuBackdrop) instead.
         SpriteRenderer bg = MakeSprite("Background", null, sBackground, Color.white, OrderBackground);
-        Transform deco = new GameObject("Decoration").transform;
-        SpriteRenderer ring = MakeSprite("Centre Ring", deco, sRing, WithAlpha(WallColor, 0.5f), OrderDecor);
-        ring.transform.localScale = Vector3.one * 1.1f;
-        SpriteRenderer dash = MakeSprite("Centre Line", deco, sDash, WithAlpha(WallColor, 0.6f), OrderDecor);
-        dash.drawMode = SpriteDrawMode.Tiled;
-        dash.size = new Vector2(0.2f, 9f);
-        SpriteRenderer wallTop = DecoWall(deco, "Wall Top", 4.75f);
-        SpriteRenderer wallBottom = DecoWall(deco, "Wall Bottom", -4.75f);
-        GoalGlow(deco, "Left Glow", Blue, new Vector2(-7.25f, 0f), 0f, new Vector2(1.5f, 4.5f));
-        GoalGlow(deco, "Right Glow", Pink, new Vector2(7.25f, 0f), 180f, new Vector2(1.5f, 4.5f));
-        DecoPaddle(deco, "Paddle (your skin)", Blue, new Vector2(-7.3f, 1.4f), out SpriteRenderer paddleBody, out SpriteRenderer paddleGlow);
-        DecoPaddle(deco, "Paddle Pink", Pink, new Vector2(7.3f, -2f), out _, out SpriteRenderer pinkGlow);
-        SpriteRenderer ball = MakeSprite("Ball", deco, sBall, Color.white, OrderBall);
-        ball.transform.position = new Vector2(5.2f, 3.6f);
-        SpriteRenderer ballGlow = MakeSprite("Glow", ball.transform, sGlow, new Color(1f, 1f, 1f, 0.5f), OrderBallGlow);
-        ballGlow.transform.localScale = Vector3.one * 0.6f;
 
         CosmeticApplier looks = new GameObject("Cosmetics").AddComponent<CosmeticApplier>();
         looks.catalog = catalog;
         looks.cam = cam;
         looks.background = bg;
-        looks.walls = new[] { wallTop, wallBottom };
-        looks.decor = new[] { ring, dash };
-        themeGlows.AddRange(new[] { ballGlow, paddleGlow, pinkGlow });
+        looks.walls = new SpriteRenderer[0];
+        looks.decor = new SpriteRenderer[0];
         looks.glows = themeGlows.ToArray();
         looks.postFx = postFx;
-        looks.ballSprite = ball;
-        looks.ballGlow = ballGlow;
-        looks.paddleBody = paddleBody;
-        looks.paddleGlow = paddleGlow;
 
         // ---- Menu logic + sound
         MainMenu menu = new GameObject("Main Menu").AddComponent<MainMenu>();
@@ -74,22 +55,24 @@ public static partial class GameBuilder
         menu.music = MusicPlayer(menu.transform, "menu_music");
 
         Transform canvas = BuildCanvas();
+        MenuBackdrop(canvas);
 
         // ---- Home screen: classic stacked buttons
         RectTransform home = Panel("Home", canvas, new Color(0.03f, 0.04f, 0.07f, 0.55f));
         RectTransform homeSafe = SafeRect(home);
         MakeText(homeSafe, "Title", "PADDLE CLASH", 150, Color.white, new Vector2(0f, 330f), new Vector2(1400f, 210f));
         MakeText(homeSafe, "Subtitle", "ARCADE TABLE TENNIS", 40, Gold, new Vector2(0f, 210f), new Vector2(1400f, 60f));
-        Button play = MenuButton(homeSafe, "Play", "PLAY", Blue, new Vector2(0f, 95f));
-        Button bestButton = MenuButton(homeSafe, "Best Scores", "BEST SCORES", Gold, new Vector2(0f, -30f));
-        Button skins = MenuButton(homeSafe, "Skins & Themes", "SKINS & THEMES", Pink, new Vector2(0f, -155f));
-        Button settingsButton = MenuButton(homeSafe, "Settings", "SETTINGS", SkyBlue, new Vector2(0f, -280f));
-        Button quit = MenuButton(homeSafe, "Quit", "QUIT", Neutral, new Vector2(0f, -405f));
+        Button play = MenuButton(homeSafe, "Play", "PLAY", Blue, new Vector2(HomeColumnX, 95f));
+        Button bestButton = MenuButton(homeSafe, "Best Scores", "BEST SCORES", Gold, new Vector2(HomeColumnX, -30f));
+        Button skins = MenuButton(homeSafe, "Skins & Themes", "SKINS & THEMES", Pink, new Vector2(HomeColumnX, -155f));
+        Button settingsButton = MenuButton(homeSafe, "Settings", "SETTINGS", SkyBlue, new Vector2(HomeColumnX, -280f));
+        Button quit = MenuButton(homeSafe, "Quit", "QUIT", Neutral, new Vector2(HomeColumnX, -405f));
         Button statsButton = MakeButton(homeSafe, "Stats", "STATS", SkyBlue, Vector2.zero, new Vector2(260f, 95f));
         RectTransform sb = (RectTransform)statsButton.transform;
         sb.anchorMin = sb.anchorMax = sb.pivot = new Vector2(0f, 1f);
         sb.anchoredPosition = new Vector2(170f, -30f);
         statsButton.GetComponentInChildren<TMP_Text>().fontSize = 46;
+        LogoBadge(homeSafe);
 
         // Profile: the player's avatar, top left, beside Stats
         RectTransform profileRt = new GameObject("Profile", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -123,6 +106,8 @@ public static partial class GameBuilder
         menu.abilitiesLabel.fontSize = 50;
         UnityEventTools.AddPersistentListener(abilities.onClick, menu.ToggleAbilities);
         modes.gameObject.SetActive(false);
+        SpreadVertically(homeSafe);
+        SpreadVertically(modesSafe);
 
         // ---- Coins, top right
         RectTransform topBar = SafeRect(canvas);
@@ -299,28 +284,79 @@ public static partial class GameBuilder
         return img;
     }
 
-    static SpriteRenderer DecoWall(Transform parent, string name, float y)
+    // The home screen's buttons and the logo badge are centred as one group:
+    // 640 px of buttons, a 100 px gap, then the 440 px badge. The title stays
+    // centred above both.
+    const float HomeColumnX = -270f, BadgeX = 370f;
+
+    // Big "Paddle Clash" badge on the home screen, right of the button column:
+    // crossed team paddles and a ball on a gold-rimmed disc, with a ribbon.
+    // Anchored to the centre like the buttons, so the pair stays balanced on any width.
+    static void LogoBadge(Transform homeSafe)
     {
-        SpriteRenderer sr = MakeSprite(name, parent, sWall, WallColor, OrderWall);
-        sr.drawMode = SpriteDrawMode.Sliced;
-        sr.size = new Vector2(17.4f, 0.5f);
-        sr.transform.localPosition = new Vector2(0f, y);
-        return sr;
+        RectTransform badge = new GameObject("Logo Badge", typeof(RectTransform)).GetComponent<RectTransform>();
+        badge.SetParent(homeSafe, false);
+        badge.anchorMin = badge.anchorMax = badge.pivot = new Vector2(0.5f, 0.5f);
+        badge.sizeDelta = new Vector2(440f, 440f);
+        badge.anchoredPosition = new Vector2(BadgeX, -40f);
+
+        UIImage("Shadow", badge, sBall, false, new Vector2(8f, -12f), new Vector2(390f, 390f)).color = new Color(0f, 0f, 0f, 0.35f);
+        UIImage("Disc", badge, sBall, false, Vector2.zero, new Vector2(380f, 380f)).color = PanelColor;
+        UIImage("Rim", badge, sRing, false, Vector2.zero, new Vector2(384f, 384f)).color = Gold;
+        UIImage("Inner Ring", badge, sRing, false, Vector2.zero, new Vector2(318f, 318f)).color = WithAlpha(WallColor, 0.25f);
+
+        Image blue = UIImage("Paddle Blue", badge, sPaddle, true, new Vector2(0f, 5f), new Vector2(250f, 54f));
+        blue.color = Blue;
+        blue.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 50f);
+        Image pink = UIImage("Paddle Pink", badge, sPaddle, true, new Vector2(0f, 5f), new Vector2(250f, 54f));
+        pink.color = Pink;
+        pink.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -50f);
+        UIImage("Ball", badge, sBall, false, new Vector2(0f, 105f), new Vector2(64f, 64f)).color = Color.white;
+
+        Image ribbon = UIImage("Ribbon", badge, sButton, true, new Vector2(0f, -150f), new Vector2(440f, 92f));
+        ribbon.color = Gold;
+        MakeText(ribbon.rectTransform, "Label", "PADDLE CLASH", 44, DarkText, new Vector2(0f, 2f), new Vector2(420f, 80f)).raycastTarget = false;
     }
 
-    // Decorative paddle (sprites only, no game logic)
-    static void DecoPaddle(Transform parent, string name, Color color, Vector2 pos, out SpriteRenderer body, out SpriteRenderer glow)
+    // Menu-only art behind every menu screen: a blue team stripe in the bottom-left
+    // corner and a pink one in the top-right. Anchored to the corners, so on any
+    // screen shape they stay clear of the centred title and buttons.
+    static void MenuBackdrop(Transform canvas)
     {
-        Transform t = new GameObject(name).transform;
-        t.SetParent(parent, false);
-        t.position = pos;
-        t.rotation = Quaternion.Euler(0f, 0f, 90f);
-        glow = MakeSprite("Glow", t, sPaddleGlow, WithAlpha(color, 0.45f), OrderPaddleGlow);
-        glow.drawMode = SpriteDrawMode.Sliced;
-        glow.size = new Vector2(2.8f, 1.2f);
-        body = MakeSprite("Body", t, sPaddle, color, OrderPaddle);
-        body.drawMode = SpriteDrawMode.Sliced;
-        body.size = new Vector2(2f, 0.4f);
+        RectTransform root = new GameObject("Menu Backdrop", typeof(RectTransform)).GetComponent<RectTransform>();
+        root.SetParent(canvas, false);
+        root.anchorMin = Vector2.zero;
+        root.anchorMax = Vector2.one;
+        root.offsetMin = root.offsetMax = Vector2.zero;
+
+        CornerStripes(root, "Blue Stripes", Blue, Vector2.zero, 35f);
+        CornerStripes(root, "Pink Stripes", Pink, Vector2.one, 35f);
+    }
+
+    // One wide band plus a thin one beside it, centred on a screen corner
+    static void CornerStripes(RectTransform parent, string name, Color color, Vector2 corner, float angle)
+    {
+        RectTransform group = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+        group.SetParent(parent, false);
+        group.anchorMin = group.anchorMax = corner;
+        group.anchoredPosition = Vector2.zero;
+        group.sizeDelta = Vector2.zero;
+        group.localRotation = Quaternion.Euler(0f, 0f, angle);
+
+        // The thin band sits on the side facing the middle of the screen
+        float inward = corner.y < 0.5f ? 1f : -1f;
+        Stripe(group, "Band", WithAlpha(color, 0.75f), new Vector2(0f, 0f), new Vector2(900f, 170f));
+        Stripe(group, "Line", WithAlpha(color, 0.75f), new Vector2(0f, inward * 150f), new Vector2(900f, 34f));
+    }
+
+    static void Stripe(RectTransform parent, string name, Color color, Vector2 pos, Vector2 size)
+    {
+        Image img = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        img.transform.SetParent(parent, false);
+        img.color = color;
+        img.raycastTarget = false;
+        img.rectTransform.anchoredPosition = pos;
+        img.rectTransform.sizeDelta = size;
     }
 
     const float RowWidth = 940f;
@@ -634,6 +670,16 @@ public static partial class GameBuilder
         shop.messageLabel = MakeText(safe, "Message", "", 36, Gold, new Vector2(0f, -365f), new Vector2(1500f, 60f));
         Button back = SmallButton(safe, "Back", "BACK", Neutral, new Vector2(0f, -455f));
         UnityEventTools.AddPersistentListener(back.onClick, shop.Close);
+
+        // Spread the header, tabs, message and Back over the screen height, and
+        // let the card list fill the space between tabs and message, so a taller
+        // screen shows more cards instead of empty bands.
+        float listTop = -20f + 305f, listBottom = -20f - 305f;
+        scrollRt.anchorMin = new Vector2(0.5f, 0.5f + listBottom / DesignHeight);
+        scrollRt.anchorMax = new Vector2(0.5f, 0.5f + listTop / DesignHeight);
+        scrollRt.sizeDelta = new Vector2(1560f, 0f);
+        scrollRt.anchoredPosition = Vector2.zero;
+        SpreadVertically(safe);
 
         // Purchase confirmation
         RectTransform confirm = Panel("Confirm Purchase", panel, Dim);
